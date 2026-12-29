@@ -280,6 +280,12 @@
         viewW - wallW - balloon.radius - 2
       );
     }
+    if ((currentLevel === 1 || currentLevel === 2) && groundBoxes) {
+      cameraY = -viewH + FLOOR_HEIGHT + 16;
+      for (const gb of groundBoxes) {
+        resolveWallAndFloorCollisions(gb);
+      }
+    }
   }
 
   window.addEventListener("resize", resize);
@@ -3048,6 +3054,7 @@
     }
     for (const gb of groundBoxes) {
       const wig = gb.wiggle > 0 ? Math.sin(elapsed * 32) * gb.wiggle * 0.14 : 0;
+      const tilt = (gb.tilt || 0) + wig;
       const sq = gb.squash || 0;
       ctx.save();
       if (sq > 0.005) {
@@ -3056,7 +3063,29 @@
         ctx.scale(1 + sq * 0.42, 1 - sq * 0.32);
         ctx.translate(-gb.x, -pivotY);
       }
-      drawBoxSprite(gb.x, gb.y, gb.size, gb.pal, gb.style, gb.angle + wig, false, 0);
+      drawBoxSprite(gb.x, gb.y, gb.size, gb.pal, gb.style, gb.angle + tilt, false, 0);
+
+      // Crisp weight badge directly on the box so heavier objects are instantly recognizable
+      if (gb.weightTag) {
+        const tier = WEIGHT_TIERS[clamp(gb.weight || 1, 1, 4)];
+        ctx.save();
+        ctx.translate(gb.x, gb.y);
+        ctx.rotate(gb.angle + tilt);
+        ctx.fillStyle = tier ? tier.badgeBg : "rgba(27, 40, 56, 0.85)";
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.lineWidth = 1.6;
+        const bw = gb.size >= 46 ? 34 : 28;
+        const bh = 16;
+        ctx.beginPath();
+        ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = `900 ${gb.size >= 46 ? 10 : 9}px "Segoe UI", system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.fillText(gb.weightTag, 0, 3.5);
+        ctx.restore();
+      }
       ctx.restore();
     }
 
@@ -3068,8 +3097,8 @@
       drawTargetZone();
     }
 
-    // 7. Best altitude dashed record line
-    if (prevBestAlt >= 15) {
+    // 7. Best altitude dashed record line (Free Play only)
+    if (currentLevel === 0 && prevBestAlt >= 15) {
       const recY = -82 - prevBestAlt * PIXELS_PER_METER;
       if (recY > cameraY - 40 && recY < cameraY + viewH + 40) {
         drawRecordLine(recY, prevBestAlt);
@@ -3147,8 +3176,8 @@
       ctx.restore();
     }
 
-    // 13. Player Balloon
-    if (mode !== MODE.GAMEOVER || balloon.hearts > 0) {
+    // 13. Player Balloon (hidden during Level 1 / Level 2 room puzzles for uncluttered focus)
+    if (currentLevel === 0 && (mode !== MODE.GAMEOVER || balloon.hearts > 0)) {
       drawBalloon();
     }
 

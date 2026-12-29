@@ -312,6 +312,7 @@ body {
 .attach-toolbar[hidden],
 .target-meter[hidden],
 .fuel-meter[hidden],
+.hearts[hidden],
 .new-record[hidden] {
   display: none !important;
 }
