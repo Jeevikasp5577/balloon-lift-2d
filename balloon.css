@@ -313,6 +313,8 @@ body {
 .target-meter[hidden],
 .fuel-meter[hidden],
 .hearts[hidden],
+.hud-pill[hidden],
+.object-progress-row[hidden],
 .new-record[hidden] {
   display: none !important;
 }
@@ -445,9 +447,87 @@ body {
   gap: 8px;
 }
 
+.start-sub-btns.three-col {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .start-sub-btns .secondary-btn {
-  padding: 10px 12px;
+  padding: 10px 10px;
   font-size: 13px;
+}
+
+/* Timer, Balloon Counter, Height & Per-Object Progress Chips */
+.hud-timer.urgent {
+  background: rgba(255, 224, 224, 0.92);
+  border-color: rgba(229, 80, 57, 0.85);
+  animation: pulseTimer 0.5s ease-in-out infinite alternate;
+}
+
+.hud-timer.urgent .hud-value {
+  color: #c92a2a;
+}
+
+@keyframes pulseTimer {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+
+.hud-balloons.empty {
+  background: rgba(255, 232, 232, 0.92);
+  border-color: rgba(229, 80, 57, 0.8);
+}
+
+.hud-balloons.empty .hud-value {
+  color: #c92a2a;
+}
+
+.hud-height .hud-value {
+  color: #0b7285;
+}
+
+.object-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 5px 14px rgba(15, 35, 66, 0.12);
+}
+
+.obj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #1b2838;
+  background: rgba(27, 40, 56, 0.08);
+  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.obj-chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.obj-chip.done {
+  background: #26c485;
+  color: #ffffff;
+  transform: scale(1.04);
+}
+
+.timeup-card {
+  border-color: rgba(229, 80, 57, 0.65);
+  box-shadow: 0 22px 54px rgba(201, 42, 42, 0.28);
 }
 
 .victory-card {
