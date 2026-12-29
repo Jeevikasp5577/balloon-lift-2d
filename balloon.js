@@ -365,6 +365,8 @@
   let groundBoxes = [];      // colourful stacked crates on the meadow floor
   let objects = [];          // colourful stars, gems & striped orbs (different sizes)
   let hazards = [];          // crows, pins, storms
+  let platforms = [];        // horizontal & vertical moving platforms
+  let obstacles = [];        // static stage ledges / barrier blocks
   let particles = [];
   let ripples = [];          // expanding ring ripples for attach / release feedback
   let popups = [];
@@ -1331,6 +1333,166 @@
     }
 
     return null;
+  }
+
+  function makePlatform(opts) {
+    return {
+      x: opts.x,
+      y: opts.y,
+      originX: opts.x,
+      originY: opts.y,
+      w: opts.w || 132,
+      h: opts.h || 20,
+      axis: opts.axis || "x",      // "x" = horizontal, "y" = vertical
+      range: opts.range || 0,      // half-travel distance in px
+      speed: opts.speed || 1.2,    // radians/sec for smooth sinusoidal motion
+      phase: opts.phase || 0,
+      dx: 0,
+      dy: 0,
+      vx: 0,
+      vy: 0,
+      color: opts.color || "#339af0",
+      accent: opts.accent || "#a5d8ff",
+      moving: opts.moving !== undefined ? opts.moving : true,
+    };
+  }
+
+  function updateMovingPlatforms(dt) {
+    for (const p of platforms) {
+      if (!p.moving || p.range <= 0) {
+        p.dx = 0;
+        p.dy = 0;
+        p.vx = 0;
+        p.vy = 0;
+        continue;
+      }
+      const prevX = p.x;
+      const prevY = p.y;
+      p.phase += p.speed * dt;
+      const offset = Math.sin(p.phase) * p.range;
+      if (p.axis === "x") {
+        p.x = p.originX + offset;
+        p.y = p.originY;
+      } else {
+        p.x = p.originX;
+        p.y = p.originY + offset;
+      }
+      p.dx = p.x - prevX;
+      p.dy = p.y - prevY;
+      p.vx = dt > 0 ? p.dx / dt : 0;
+      p.vy = dt > 0 ? p.dy / dt : 0;
+    }
+  }
+
+  function drawPlatformsAndObstacles() {
+    // Static stage ledges / barrier obstacles
+    for (const obs of obstacles) {
+      const left = obs.x - obs.w / 2;
+      const top = obs.y - obs.h / 2;
+      ctx.save();
+      // Drop shadow
+      ctx.fillStyle = "rgba(14, 24, 42, 0.22)";
+      ctx.beginPath();
+      ctx.roundRect(left + 3, top + 5, obs.w, obs.h, 7);
+      ctx.fill();
+
+      // Main sturdy ledge body
+      const g = ctx.createLinearGradient(left, top, left, top + obs.h);
+      g.addColorStop(0, obs.colorTop || "#6c757d");
+      g.addColorStop(1, obs.colorBot || "#343a40");
+      ctx.fillStyle = g;
+      ctx.strokeStyle = obs.border || "rgba(255, 255, 255, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(left, top, obs.w, obs.h, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Diagonal hazard/industrial accent stripe
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(left + 2, top + 2, obs.w - 4, obs.h - 4, 5);
+      ctx.clip();
+      ctx.fillStyle = obs.stripe || "rgba(255, 209, 102, 0.22)";
+      for (let sx = left - 16; sx < left + obs.w + 16; sx += 24) {
+        ctx.beginPath();
+        ctx.moveTo(sx, top + obs.h);
+        ctx.lineTo(sx + 10, top);
+        ctx.lineTo(sx + 18, top);
+        ctx.lineTo(sx + 8, top + obs.h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Bright top edge highlight
+      ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+      ctx.fillRect(left + 6, top + 2, obs.w - 12, 3);
+      ctx.restore();
+    }
+
+    // Moving horizontal & vertical platforms with guide rails
+    for (const p of platforms) {
+      ctx.save();
+      if (p.moving && p.range > 0) {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.36)";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 7]);
+        ctx.beginPath();
+        if (p.axis === "x") {
+          ctx.moveTo(p.originX - p.range, p.originY);
+          ctx.lineTo(p.originX + p.range, p.originY);
+        } else {
+          ctx.moveTo(p.originX, p.originY - p.range);
+          ctx.lineTo(p.originX, p.originY + p.range);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // End stop caps
+        ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+        if (p.axis === "x") {
+          ctx.beginPath();
+          ctx.arc(p.originX - p.range, p.originY, 4.5, 0, Math.PI * 2);
+          ctx.arc(p.originX + p.range, p.originY, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.originX, p.originY - p.range, 4.5, 0, Math.PI * 2);
+          ctx.arc(p.originX, p.originY + p.range, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      const left = p.x - p.w / 2;
+      const top = p.y - p.h / 2;
+
+      // Shadow
+      ctx.fillStyle = "rgba(10, 22, 40, 0.25)";
+      ctx.beginPath();
+      ctx.roundRect(left + 3, top + 5, p.w, p.h, 8);
+      ctx.fill();
+
+      // Platform body
+      const pg = ctx.createLinearGradient(left, top, left, top + p.h);
+      pg.addColorStop(0, p.accent);
+      pg.addColorStop(0.32, p.color);
+      pg.addColorStop(1, "#1b2838");
+      ctx.fillStyle = pg;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(left, top, p.w, p.h, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Direction indicator chevrons
+      ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.font = '900 11px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(p.axis === "x" ? "◀ ▶" : "▲ ▼", p.x, p.y + 4);
+      ctx.restore();
+    }
   }
 
   function triggerShake(magnitude, duration) {
@@ -2357,6 +2519,9 @@
       drawBoxSprite(gb.x, gb.y, gb.size, gb.pal, gb.style, gb.angle + wig, false, 0);
       ctx.restore();
     }
+
+    // 6b. Static stage obstacles & continuously moving horizontal/vertical platforms
+    drawPlatformsAndObstacles();
 
     // 7. Best altitude dashed record line
     if (prevBestAlt >= 15) {
