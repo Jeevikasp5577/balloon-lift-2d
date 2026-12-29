@@ -417,6 +417,15 @@
     { label: "large",  balloonR: 30, boxSize: 54, objR: 23, pts: 40 },
   ];
 
+  // Distinct weight tiers requiring multiple balloons for heavier objects
+  const WEIGHT_TIERS = {
+    1: { weight: 1, tag: "1kg", name: "Light",       size: 36, color: "#51cf66", badgeBg: "#2b8a3e" },
+    2: { weight: 2, tag: "2kg", name: "Medium",      size: 46, color: "#4dabf7", badgeBg: "#1971c2" },
+    3: { weight: 3, tag: "3kg", name: "Heavy",       size: 56, color: "#ff922b", badgeBg: "#d9480f" },
+    4: { weight: 4, tag: "4kg", name: "Extra-Heavy", size: 64, color: "#e64980", badgeBg: "#a61e4d" },
+  };
+  const MAX_ATTACHED_BALLOONS = 8;
+
   // Input state
   const keys = {
     left: false,
@@ -662,14 +671,17 @@
       y: worldY,
       baseY: worldY,
       floorY: null,
+      vx: 0,
       vy: 0,
       r: spec.objR,
       weight: sizeIdx + 1,
+      weightTag: `${sizeIdx + 1}kg`,
       sizeLabel: spec.label,
       pts: spec.pts + 5,
       pal,
       spin: (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 1.1),
       angle: Math.random() * Math.PI * 2,
+      tilt: 0,
       bob: Math.random() * Math.PI * 2,
       wiggle: 0,
       squash: 0,
@@ -683,22 +695,27 @@
   }
 
   function makeGroundBox(x, y, size, pal, style, angle, label, weight) {
+    const tier = WEIGHT_TIERS[clamp(weight || 1, 1, 4)];
     return {
       uid: nextUid++,
       entityType: "box",
       isGroundBox: true,
-      label,
+      label: label || `${tier.name} Box`,
       x,
       y,
       floorY: y,
+      vx: 0,
       vy: 0,
-      size,
-      weight,
+      size: size || tier.size,
+      weight: tier.weight,
+      weightTag: tier.tag,
       pal,
       style,
-      angle,
+      angle: angle || 0,
+      tilt: 0,
       wiggle: 0,
       squash: 0,
+      hasBeenLifted: true,
       physicsState: "grounded",
       attached: [],
     };
@@ -915,6 +932,9 @@
     if (entity.squash > 0) entity.squash *= Math.pow(0.002, dt);
     else entity.squash = 0;
 
+    if (typeof entity.vx !== "number") entity.vx = 0;
+    if (typeof entity.tilt !== "number") entity.tilt = 0;
+
     // Untouched sky objects float gently in place until a balloon is attached
     if (entity.entityType === "object" && !entity.hasBeenLifted && entity.attached.length === 0) {
       entity.physicsState = "floating";
@@ -926,28 +946,41 @@
     const count = entity.attached.length;
     const isOnSupport = entity.y >= supportY - 0.5;
 
-    // Apply net acceleration (gravity downward minus balloon buoyant lift upward)
+    // Apply net vertical acceleration (gravity downward minus buoyant balloon lift upward)
     if (!isOnSupport || forces.canLift) {
       entity.vy += forces.accelY * dt;
     }
 
-    // Air drag: heavier parachute drag when balloons remain attached; crisp free-fall when 0 attached
-    const dragFactor = count === 0 ? 0.62 : Math.pow(0.28, Math.min(1.5, count * 0.45));
-    entity.vy *= Math.pow(dragFactor, dt);
+    // Subtle buoyant horizontal drift sway when airborne with balloons
+    if (!isOnSupport && count > 0) {
+      entity.vx += Math.sin(elapsed * 1.8 + (entity.uid || 0)) * (14 + count * 3) * dt;
+    }
 
-    // Clamp terminal velocities
-    const maxDown = count === 0 ? 520 : Math.max(120, 340 - count * 55);
-    const maxUp = -230;
+    // Smooth air drag & ground friction
+    const vDragFactor = count === 0 ? 0.58 : Math.pow(0.24, Math.min(1.6, count * 0.42));
+    entity.vy *= Math.pow(vDragFactor, dt);
+    const hDragFactor = isOnSupport ? 0.04 : 0.22;
+    entity.vx *= Math.pow(hDragFactor, dt);
+
+    // Clamp terminal velocities for smooth readable motion
+    const maxDown = count === 0 ? 520 : Math.max(115, 340 - count * 52);
+    const maxUp = -210;
     entity.vy = clamp(entity.vy, maxUp, maxDown);
+    entity.vx = clamp(entity.vx, -240, 240);
 
-    // Integrate vertical position
+    // Integrate smooth position
+    entity.x += entity.vx * dt;
     entity.y += entity.vy * dt;
+
+    // Natural rotational sway tied to horizontal speed
+    const targetTilt = clamp(entity.vx / 620, -0.18, 0.18);
+    entity.tilt = lerp(entity.tilt, targetTilt, Math.min(1, dt * 8));
 
     // Soft ceiling keep-in-view cushion when rising so players can always release balloons
     const minTop = cameraY + 118;
     if (entity.y < minTop) {
       entity.y = minTop;
-      if (entity.vy < 0) entity.vy = -entity.vy * 0.25;
+      if (entity.vy < 0) entity.vy = -entity.vy * 0.22;
     }
 
     // Floor / stack landing collision with natural bounce, squash, dust puff & thud
@@ -958,7 +991,7 @@
 
       if (impactVy > 58) {
         const intensity = clamp(impactVy / 420, 0.15, 1);
-        const restitution = count === 0 ? 0.28 : 0.14;
+        const restitution = count === 0 ? 0.26 : 0.14;
         entity.vy = -impactVy * restitution;
         if (Math.abs(entity.vy) < 34) entity.vy = 0;
         entity.squash = Math.min(0.45, intensity * 0.42);
@@ -1023,8 +1056,8 @@
     if (!entity) return;
     const usedPal = pal || BALLOON_PALETTES[Math.floor(Math.random() * BALLOON_PALETTES.length)];
     const usedR = r || (15 + Math.floor(Math.random() * 2) * 5);
-    if (entity.attached.length >= 6) {
-      addPopup(entity.x, entity.y - 36, "MAX 6 BALLOONS", "#ffd43b", 14);
+    if (entity.attached.length >= MAX_ATTACHED_BALLOONS) {
+      addPopup(entity.x, entity.y - 36, `MAX ${MAX_ATTACHED_BALLOONS} BALLOONS`, "#ffd43b", 14);
       return;
     }
     entity.attached.push({
@@ -1125,7 +1158,7 @@
     attachInfo.textContent = `${selectedEntity.label} • ${status}`;
     btnReleaseOne.disabled = count === 0;
     btnReleaseAll.disabled = count === 0;
-    btnAttachBalloon.disabled = count >= 6;
+    btnAttachBalloon.disabled = count >= MAX_ATTACHED_BALLOONS;
     attachToolbar.hidden = false;
   }
 
