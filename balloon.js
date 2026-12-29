@@ -874,6 +874,120 @@
     return entity.entityType === "box" ? entity.size / 2 : entity.r;
   }
 
+  function getEntityHalfWidth(entity) {
+    return entity.entityType === "box" ? entity.size / 2 : entity.r;
+  }
+
+  function getEntityBounds(entity) {
+    const hw = getEntityHalfWidth(entity);
+    const hh = getEntityHalfHeight(entity);
+    return {
+      left: entity.x - hw,
+      right: entity.x + hw,
+      top: entity.y - hh,
+      bottom: entity.y + hh,
+      hw,
+      hh,
+    };
+  }
+
+  function resolveWallAndFloorCollisions(entity) {
+    const wallW = getWallWidth();
+    const hw = getEntityHalfWidth(entity);
+    const hh = getEntityHalfHeight(entity);
+    const minX = wallW + hw + 2;
+    const maxX = viewW - wallW - hw - 2;
+
+    if (entity.x < minX) {
+      entity.x = minX;
+      if (entity.vx < -35) {
+        spawnBurst(wallW + 2, entity.y, "#e3fafc", 4, 65);
+        entity.wiggle = Math.max(entity.wiggle || 0, 0.14);
+      }
+      entity.vx = Math.abs(entity.vx) * 0.42;
+    } else if (entity.x > maxX) {
+      entity.x = maxX;
+      if (entity.vx > 35) {
+        spawnBurst(viewW - wallW - 2, entity.y, "#e3fafc", 4, 65);
+        entity.wiggle = Math.max(entity.wiggle || 0, 0.14);
+      }
+      entity.vx = -Math.abs(entity.vx) * 0.42;
+    }
+
+    // Hard floor clamp so no object ever passes below the meadow floor
+    const maxCenterY = FLOOR_SURFACE_Y - hh;
+    if (entity.y > maxCenterY) {
+      entity.y = maxCenterY;
+      if (entity.vy > 0) entity.vy = 0;
+    }
+
+    // Keep within visible top boundary
+    const minTopY = cameraY + 96 + hh;
+    if (entity.y < minTopY && entity.hasBeenLifted) {
+      entity.y = minTopY;
+      if (entity.vy < 0) entity.vy = -entity.vy * 0.18;
+    }
+  }
+
+  function resolveObjectToObjectCollisions(list) {
+    const n = list.length;
+    for (let i = 0; i < n; i++) {
+      const a = list[i];
+      if (!a) continue;
+      for (let j = i + 1; j < n; j++) {
+        const b = list[j];
+        if (!b) continue;
+
+        const ba = getEntityBounds(a);
+        const bb = getEntityBounds(b);
+        const overlapX = Math.min(ba.right, bb.right) - Math.max(ba.left, bb.left);
+        const overlapY = Math.min(ba.bottom, bb.bottom) - Math.max(ba.top, bb.top);
+
+        if (overlapX <= 0 || overlapY <= 0) continue;
+
+        const invMassA = 1 / Math.max(1, a.weight || 1);
+        const invMassB = 1 / Math.max(1, b.weight || 1);
+        const invTotal = invMassA + invMassB;
+
+        if (overlapX < overlapY) {
+          // Horizontal push-apart
+          const dir = a.x <= b.x ? -1 : 1;
+          a.x += dir * overlapX * (invMassA / invTotal);
+          b.x -= dir * overlapX * (invMassB / invTotal);
+
+          const relVx = (a.vx || 0) - (b.vx || 0);
+          if (relVx * dir < 0) {
+            const impulse = -(1 + 0.35) * relVx / invTotal;
+            a.vx = (a.vx || 0) + impulse * invMassA;
+            b.vx = (b.vx || 0) - impulse * invMassB;
+          }
+        } else {
+          // Vertical separation (top object lands solidly on bottom object)
+          const dir = a.y <= b.y ? -1 : 1;
+          a.y += dir * overlapY * (invMassA / invTotal);
+          b.y -= dir * overlapY * (invMassB / invTotal);
+
+          const relVy = (a.vy || 0) - (b.vy || 0);
+          if (relVy * dir < 0) {
+            const impulse = -(1 + 0.16) * relVy / invTotal;
+            a.vy = (a.vy || 0) + impulse * invMassA;
+            b.vy = (b.vy || 0) - impulse * invMassB;
+          }
+
+          // Mark upper object grounded when resting stably on a lower object
+          const upper = a.y < b.y ? a : b;
+          if (Math.abs(upper.vy) < 18 && !getEntityForces(upper).canLift) {
+            upper.physicsState = "grounded";
+          }
+        }
+
+        // Re-clamp both against walls & floor immediately
+        resolveWallAndFloorCollisions(a);
+        resolveWallAndFloorCollisions(b);
+      }
+    }
+  }
+
   function getBalloonLiftForce(ab) {
     return BALLOON_BASE_LIFT + Math.max(0, ab.r - 15) * BALLOON_SIZE_LIFT;
   }
@@ -2019,6 +2133,9 @@
 
       // Apply gravity vs buoyant balloon lifting force
       stepEntityPhysics(o, dt);
+      if (o.hasBeenLifted || o.attached.length > 0) {
+        resolveWallAndFloorCollisions(o);
+      }
 
       const bobAmp = o.physicsState === "grounded" ? 0 : (o.physicsState === "floating" ? 5 : 2.5);
       const oy = o.y + Math.sin(o.bob) * bobAmp;
@@ -2051,6 +2168,14 @@
     const sortedBoxes = [...groundBoxes].sort((a, b) => b.y - a.y);
     for (const gb of sortedBoxes) {
       stepEntityPhysics(gb, dt);
+      resolveWallAndFloorCollisions(gb);
+    }
+
+    // Solid object-to-object collision resolution between all solid ground boxes & lifted objects
+    const solidObjects = [...groundBoxes, ...objects.filter((o) => o.hasBeenLifted || o.attached.length > 0)];
+    resolveObjectToObjectCollisions(solidObjects);
+    for (const ent of solidObjects) {
+      resolveWallAndFloorCollisions(ent);
     }
 
     // Update released balloons floating skyward
