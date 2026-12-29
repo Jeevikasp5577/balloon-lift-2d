@@ -46,15 +46,35 @@
   const btnReleaseAll = document.getElementById("btnReleaseAll");
   const btnDeselect = document.getElementById("btnDeselect");
 
+  const btnLvl1 = document.getElementById("btnLvl1");
+  const btnLvl2 = document.getElementById("btnLvl2");
+  const btnFreePlay = document.getElementById("btnFreePlay");
+  const targetMeter = document.getElementById("targetMeter");
+  const targetLabel = document.getElementById("targetLabel");
+  const targetFill = document.getElementById("targetFill");
+  const fuelMeter = document.getElementById("fuelMeter");
+
   const startOverlay = document.getElementById("startOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
+  const victoryOverlay = document.getElementById("victoryOverlay");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
 
   const startBtn = document.getElementById("startBtn");
+  const startLvl2Btn = document.getElementById("startLvl2Btn");
+  const startFreeBtn = document.getElementById("startFreeBtn");
   const startBestLine = document.getElementById("startBestLine");
   const resumeBtn = document.getElementById("resumeBtn");
   const restartFromPauseBtn = document.getElementById("restartFromPauseBtn");
   const retryBtn = document.getElementById("retryBtn");
+
+  const victoryBadge = document.getElementById("victoryBadge");
+  const victoryTitle = document.getElementById("victoryTitle");
+  const victorySubtitle = document.getElementById("victorySubtitle");
+  const victoryTime = document.getElementById("victoryTime");
+  const victoryBalloons = document.getElementById("victoryBalloons");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+  const replayLevelBtn = document.getElementById("replayLevelBtn");
+  const victoryFreeBtn = document.getElementById("victoryFreeBtn");
 
   const endReasonBadge = document.getElementById("endReasonBadge");
   const endTitle = document.getElementById("endTitle");
@@ -309,10 +329,19 @@
     START: "start",
     PLAYING: "playing",
     PAUSED: "paused",
+    VICTORY: "victory",
     GAMEOVER: "gameover",
   };
 
   let mode = MODE.START;
+  // Level mode: 1 = Easy Room, 2 = Moving Platforms Challenge, 0 = Endless Sky Free Play
+  let currentLevel = 1;
+  let roomTargetY = -360;
+  let roomHoldTimer = 0;
+  const TARGET_HOLD_DURATION = 0.8;
+  let roomElapsed = 0;
+  let roomBalloonsAttached = 0;
+  let roomRequiredObjects = [];
   let lastTime = 0;
   let elapsed = 0;
   let shakeTime = 0;
@@ -1191,6 +1220,7 @@
     spawnBurst(anchor.x, anchor.y - 16, usedPal.light, 10, 130);
     sfx.attach(entity.attached.length);
     score += 10;
+    roomBalloonsAttached += 1;
 
     const forces = getEntityForces(entity);
     const lifting = forces.canLift;
@@ -1383,6 +1413,53 @@
       p.vx = dt > 0 ? p.dx / dt : 0;
       p.vy = dt > 0 ? p.dy / dt : 0;
     }
+  }
+
+  function drawTargetZone() {
+    const wallW = getWallWidth();
+    const y = roomTargetY;
+    const bandH = 44;
+    const holdRatio = clamp(roomHoldTimer / TARGET_HOLD_DURATION, 0, 1);
+    const pulse = 0.22 + Math.sin(elapsed * 4.5) * 0.06;
+
+    ctx.save();
+    // Translucent goal zone band above target line
+    const g = ctx.createLinearGradient(0, y - bandH, 0, y);
+    g.addColorStop(0, "rgba(38, 196, 133, 0)");
+    g.addColorStop(1, holdRatio > 0 ? `rgba(38, 196, 133, ${0.35 + holdRatio * 0.25})` : `rgba(255, 224, 102, ${pulse})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(wallW, y - bandH, viewW - wallW * 2, bandH);
+
+    // Live hold progress bar along target line
+    if (holdRatio > 0) {
+      ctx.fillStyle = "rgba(38, 196, 133, 0.9)";
+      ctx.fillRect(wallW, y - 4, (viewW - wallW * 2) * holdRatio, 8);
+    }
+
+    // Glowing dashed target line
+    ctx.setLineDash([12, 8]);
+    ctx.lineDashOffset = -elapsed * 22;
+    ctx.strokeStyle = holdRatio > 0 ? "#26c485" : "#ffe066";
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(wallW, y);
+    ctx.lineTo(viewW - wallW, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Target badge pill
+    const label = holdRatio > 0 ? `HOLD! ${Math.round(holdRatio * 100)}%` : "★ TARGET HEIGHT";
+    ctx.font = '900 12px "Segoe UI", system-ui, sans-serif';
+    const tw = ctx.measureText(label).width + 22;
+    const bx = viewW - wallW - tw - 12;
+    ctx.fillStyle = holdRatio > 0 ? "#0b8763" : "rgba(27, 40, 56, 0.85)";
+    ctx.beginPath();
+    ctx.roundRect(bx, y - 28, tw, 22, 11);
+    ctx.fill();
+    ctx.fillStyle = holdRatio > 0 ? "#ffffff" : "#ffe066";
+    ctx.textAlign = "left";
+    ctx.fillText(label, bx + 11, y - 13);
+    ctx.restore();
   }
 
   function drawPlatformsAndObstacles() {
@@ -1635,18 +1712,141 @@
     startBestLine.innerHTML = `Best Altitude: <strong>${records.bestAlt}m</strong> &nbsp;•&nbsp; Best Score: <strong>${records.bestScore}</strong>`;
   }
 
-  function startGame() {
+  function updateLevelButtons() {
+    btnLvl1.classList.toggle("active", currentLevel === 1);
+    btnLvl2.classList.toggle("active", currentLevel === 2);
+    btnFreePlay.classList.toggle("active", currentLevel === 0);
+    const inRoom = currentLevel === 1 || currentLevel === 2;
+    targetMeter.hidden = !inRoom;
+    fuelMeter.hidden = inRoom;
+    windIndicator.hidden = mode !== MODE.PLAYING || inRoom;
+    hudHearts.hidden = inRoom;
+  }
+
+  function setupRoomLevel(levelNum) {
+    currentLevel = levelNum;
+    platforms = [];
+    obstacles = [];
+    groundBoxes = [];
+    objects = [];
+    partyBalloons = [];
+    releasedBalloons = [];
+    boxes = [];
+    coins = [];
+    fuels = [];
+    updrafts = [];
+    hazards = [];
+    particles = [];
+    ripples = [];
+    popups = [];
+    selectedEntity = null;
+    hoverInfo = null;
+    roomHoldTimer = 0;
+    roomElapsed = 0;
+    roomBalloonsAttached = 0;
+    roomRequiredObjects = [];
+    wind = 0;
+    windTarget = 0;
+
+    cameraY = -viewH + FLOOR_HEIGHT + 16;
+    const wallW = getWallWidth();
+    const innerW = viewW - wallW * 2;
+    const floorTopY = FLOOR_SURFACE_Y;
+    const cx = viewW / 2;
+
+    if (levelNum === 1) {
+      // LEVEL 1: Easy Room — one colourful 2kg object & one clear target height
+      roomTargetY = floorTopY - Math.max(210, Math.min(340, Math.round(viewH * 0.46)));
+      const crate = makeGroundBox(
+        cx,
+        floorTopY - WEIGHT_TIERS[2].size / 2,
+        WEIGHT_TIERS[2].size,
+        BOX_PALETTES[1],
+        "crate",
+        0,
+        "Blue Crate",
+        2
+      );
+      crate.isTarget = true;
+      groundBoxes.push(crate);
+      roomRequiredObjects = [crate];
+
+      // Auto-select the object so players can attach balloons immediately!
+      selectedEntity = crate;
+
+      // Floating spare balloons in easy reach inside the single screen
+      spawnPartyBalloon(floorTopY - 165, { x: wallW + innerW * 0.24, sizeIdx: 1, palIdx: 0, showcase: true, driftAmp: 12 });
+      spawnPartyBalloon(floorTopY - 195, { x: wallW + innerW * 0.76, sizeIdx: 1, palIdx: 2, showcase: true, driftAmp: 12 });
+      spawnPartyBalloon(floorTopY - 120, { x: wallW + innerW * 0.36, sizeIdx: 0, palIdx: 1, showcase: true, driftAmp: 10 });
+      spawnPartyBalloon(floorTopY - 125, { x: wallW + innerW * 0.64, sizeIdx: 2, palIdx: 3, showcase: true, driftAmp: 10 });
+    }
+
+    initBackdrop();
+    updateAttachToolbar();
+    updateLevelButtons();
+    updateHUD();
+  }
+
+  function triggerVictory() {
+    mode = MODE.VICTORY;
+    sfx.setBurner(false);
+    sfx.milestone();
+    triggerShake(6, 0.22);
+
+    // Celebratory confetti burst across the target zone
+    const confettiColors = ["#ff6b6b", "#ffd43b", "#51cf66", "#339af0", "#cc5de8", "#ffffff"];
+    for (let i = 0; i < 48; i++) {
+      const col = confettiColors[i % confettiColors.length];
+      addParticle(
+        viewW * (0.2 + Math.random() * 0.6),
+        roomTargetY + (Math.random() - 0.5) * 40,
+        (Math.random() - 0.5) * 280,
+        -180 - Math.random() * 140,
+        4 + Math.random() * 4,
+        col,
+        1.1 + Math.random() * 0.6,
+        260
+      );
+    }
+
+    attachToolbar.hidden = true;
+    victoryBadge.textContent = currentLevel === 1 ? "LEVEL 1 COMPLETE" : "LEVEL 2 COMPLETE";
+    victoryTitle.textContent = currentLevel === 1 ? "Victory! 🎉" : "Master Lifter! 🏆";
+    victorySubtitle.textContent =
+      currentLevel === 1
+        ? "Your 2kg crate reached the target height! Ready for moving platforms?"
+        : "Both weighted objects cleared the shifting workshop!";
+    victoryTime.textContent = `${roomElapsed.toFixed(1)}s`;
+    victoryBalloons.textContent = `${roomBalloonsAttached}`;
+    nextLevelBtn.hidden = currentLevel !== 1;
+    victoryOverlay.hidden = false;
+  }
+
+  function launchLevel(levelNum) {
     sfx.unlock();
-    resetWorld();
-    mode = MODE.PLAYING;
+    victoryOverlay.hidden = true;
     startOverlay.hidden = true;
     pauseOverlay.hidden = true;
     gameOverOverlay.hidden = true;
-    hud.hidden = false;
-    windIndicator.hidden = false;
-    touchControls.hidden = false;
     milestoneBanner.hidden = true;
     comboBadge.hidden = true;
+    hud.hidden = false;
+    touchControls.hidden = false;
+    mode = MODE.PLAYING;
+
+    if (levelNum === 0) {
+      currentLevel = 0;
+      platforms = [];
+      obstacles = [];
+      resetWorld();
+      updateLevelButtons();
+    } else {
+      setupRoomLevel(levelNum);
+    }
+  }
+
+  function startGame() {
+    launchLevel(1);
   }
 
   function togglePause() {
@@ -1993,10 +2193,18 @@
   bindTouchButton(btnLift, "lift");
 
   // UI Buttons
-  startBtn.addEventListener("click", startGame);
-  retryBtn.addEventListener("click", startGame);
+  startBtn.addEventListener("click", () => launchLevel(1));
+  startLvl2Btn.addEventListener("click", () => launchLevel(2));
+  startFreeBtn.addEventListener("click", () => launchLevel(0));
+  btnLvl1.addEventListener("click", () => launchLevel(1));
+  btnLvl2.addEventListener("click", () => launchLevel(2));
+  btnFreePlay.addEventListener("click", () => launchLevel(0));
+  nextLevelBtn.addEventListener("click", () => launchLevel(2));
+  replayLevelBtn.addEventListener("click", () => launchLevel(currentLevel || 1));
+  victoryFreeBtn.addEventListener("click", () => launchLevel(0));
+  retryBtn.addEventListener("click", () => launchLevel(currentLevel));
   resumeBtn.addEventListener("click", togglePause);
-  restartFromPauseBtn.addEventListener("click", startGame);
+  restartFromPauseBtn.addEventListener("click", () => launchLevel(currentLevel));
   pauseBtn.addEventListener("click", togglePause);
   muteBtn.addEventListener("click", () => {
     sfx.unlock();
@@ -2061,6 +2269,117 @@
         const massFactor = 1 / Math.sqrt(Math.max(1, selectedEntity.weight || 1));
         selectedEntity.vx += objSteer * 560 * massFactor * dt;
       }
+    }
+
+    // Smooth room level update branch (Level 1 Easy Room & Level 2 Moving Platforms)
+    if (currentLevel === 1 || currentLevel === 2) {
+      roomElapsed += dt;
+      cameraY = -viewH + FLOOR_HEIGHT + 16;
+      sfx.setBurner(false);
+
+      // Continuously animate moving platforms
+      updateMovingPlatforms(dt);
+
+      // Spin hazards if present (e.g., Level 2)
+      for (const h of hazards) {
+        if (h.type === "pin") {
+          h.angle += h.spin * dt;
+          if (h.driftAmp > 0) {
+            const wallW = getWallWidth();
+            h.phase += h.driftSpeed * dt;
+            h.x = clamp(h.originX + Math.sin(h.phase) * h.driftAmp, wallW + 28, viewW - wallW - 28);
+          }
+        }
+      }
+
+      // Gently animate spare floating balloons
+      for (const b of partyBalloons) {
+        b.bob += dt * 2.0;
+        b.x = b.originX + Math.sin(b.bob * b.driftSpeed) * b.driftAmp;
+      }
+
+      // Update gravity + balloon lift physics on all room objects
+      const sortedBoxes = [...groundBoxes].sort((a, b) => b.y - a.y);
+      for (const gb of sortedBoxes) {
+        stepEntityPhysics(gb, dt);
+        resolveWallAndFloorCollisions(gb);
+      }
+
+      // Solid collision resolution: platforms, obstacles, walls, floor, and objects
+      resolvePlatformAndObstacleCollisions(groundBoxes);
+      resolveObjectToObjectCollisions(groundBoxes);
+      resolvePlatformAndObstacleCollisions(groundBoxes);
+
+      // Hazard bounce check (spinning pins gently pop 1 balloon & knock object sideways)
+      for (const h of hazards) {
+        if (h.type !== "pin") continue;
+        for (const gb of groundBoxes) {
+          const dist = Math.hypot(gb.x - h.x, gb.y - h.y);
+          if (dist < gb.size * 0.52 + h.r) {
+            const dx = gb.x - h.x || 1;
+            gb.vx += Math.sign(dx) * 185;
+            gb.vy = Math.max(gb.vy, 65);
+            if (gb.attached.length > 0 && h.cooldown <= 0) {
+              h.cooldown = 0.85;
+              releaseBalloon(gb, gb.attached.length - 1);
+              triggerShake(5, 0.16);
+              addPopup(h.x, h.y - 26, "POPPED!", "#ff6b6b", 15);
+            }
+          }
+        }
+        if (h.cooldown > 0) h.cooldown = Math.max(0, h.cooldown - dt);
+      }
+
+      // Update released balloons floating skyward
+      for (let i = releasedBalloons.length - 1; i >= 0; i--) {
+        const rb = releasedBalloons[i];
+        rb.bob += dt * 4.2;
+        rb.life -= dt;
+        rb.vx += Math.sin(rb.bob * 1.6) * 22 * dt;
+        rb.vx *= Math.pow(0.5, dt);
+        rb.vy -= 40 * dt;
+        rb.x += rb.vx * dt;
+        rb.y += rb.vy * dt;
+        if (rb.life <= 0 || rb.y < cameraY - 120) {
+          releasedBalloons.splice(i, 1);
+        }
+      }
+
+      // Update ripple rings
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        rp.life -= dt;
+        const t = 1 - Math.max(0, rp.life / rp.maxLife);
+        rp.r = 6 + (rp.maxR - 6) * t;
+        if (rp.life <= 0) ripples.splice(i, 1);
+      }
+
+      // Check Target Height completion condition
+      const totalReq = Math.max(1, roomRequiredObjects.length);
+      let reachedCount = 0;
+      for (const req of roomRequiredObjects) {
+        if (req.y - req.size / 2 <= roomTargetY + 6) reachedCount++;
+      }
+      if (reachedCount === totalReq) {
+        roomHoldTimer = Math.min(TARGET_HOLD_DURATION, roomHoldTimer + dt);
+        if (roomHoldTimer >= TARGET_HOLD_DURATION) {
+          triggerVictory();
+        }
+      } else {
+        roomHoldTimer = Math.max(0, roomHoldTimer - dt * 1.5);
+      }
+
+      // Sync target progress HUD
+      const pct = clamp(Math.round((roomHoldTimer / TARGET_HOLD_DURATION) * 100), 0, 100);
+      targetLabel.textContent = `TARGET ${reachedCount}/${totalReq}`;
+      targetFill.style.width = `${pct}%`;
+
+      if (selectedEntity) updateAttachToolbar();
+      updateClouds(dt);
+      updateParticles(dt);
+      hudAlt.textContent = `LVL ${currentLevel}`;
+      hudScore.textContent = `${score}`;
+      return;
     }
 
     // Milestone toast hide timer
@@ -2627,6 +2946,11 @@
 
     // 6b. Static stage obstacles & continuously moving horizontal/vertical platforms
     drawPlatformsAndObstacles();
+
+    // 6c. Room Target Height goal zone (Level 1 & Level 2)
+    if (currentLevel === 1 || currentLevel === 2) {
+      drawTargetZone();
+    }
 
     // 7. Best altitude dashed record line
     if (prevBestAlt >= 15) {
