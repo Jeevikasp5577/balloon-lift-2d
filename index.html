@@ -71,6 +71,15 @@
       <button class="touch-btn" id="btnRight" type="button" aria-label="Steer right">▶</button>
     </div>
 
+    <!-- Selected Object Attach / Release Toolbar -->
+    <div class="attach-toolbar" id="attachToolbar" hidden>
+      <span class="attach-info" id="attachInfo">Box • 0/2 🎈</span>
+      <button class="attach-btn attach-add" id="btnAttachBalloon" type="button" title="Attach a balloon (B)">+ Attach</button>
+      <button class="attach-btn attach-release" id="btnReleaseOne" type="button" title="Release 1 balloon (R)">✂ Release</button>
+      <button class="attach-btn attach-release-all" id="btnReleaseAll" type="button" title="Release all balloons">Release All</button>
+      <button class="attach-btn attach-close" id="btnDeselect" type="button" aria-label="Deselect object" title="Deselect">×</button>
+    </div>
+
     <!-- Start Overlay -->
     <section class="overlay" id="startOverlay">
       <div class="card start-card">
@@ -92,7 +101,7 @@
           </div>
           <div class="ctrl-item">
             <span class="key-cap">MOUSE / TOUCH</span>
-            <span class="ctrl-desc">Hold to lift &amp; glide</span>
+            <span class="ctrl-desc">Click box/object to attach or release balloons</span>
           </div>
         </div>
 

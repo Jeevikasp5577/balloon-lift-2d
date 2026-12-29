@@ -39,6 +39,13 @@
   const btnRight = document.getElementById("btnRight");
   const btnLift = document.getElementById("btnLift");
 
+  const attachToolbar = document.getElementById("attachToolbar");
+  const attachInfo = document.getElementById("attachInfo");
+  const btnAttachBalloon = document.getElementById("btnAttachBalloon");
+  const btnReleaseOne = document.getElementById("btnReleaseOne");
+  const btnReleaseAll = document.getElementById("btnReleaseAll");
+  const btnDeselect = document.getElementById("btnDeselect");
+
   const startOverlay = document.getElementById("startOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
@@ -173,6 +180,21 @@
     pop() {
       this.tone(260, 45, 0.36, "sawtooth", 0.15);
       this.tone(520, 120, 0.18, "triangle", 0.1, 0.04);
+    }
+
+    select() {
+      this.tone(440, 620, 0.08, "triangle", 0.08);
+    }
+
+    attach(count) {
+      const pitch = Math.min(1.5, 1 + count * 0.1);
+      this.tone(392 * pitch, 587 * pitch, 0.11, "sine", 0.11);
+      this.tone(587 * pitch, 784 * pitch, 0.14, "triangle", 0.09, 0.05);
+    }
+
+    release() {
+      this.tone(680, 260, 0.14, "triangle", 0.1);
+      this.tone(480, 920, 0.18, "sine", 0.08, 0.06);
     }
 
     toggleMute() {
@@ -332,14 +354,22 @@
   let coins = [];
   let fuels = [];
   let updrafts = [];
-  let partyBalloons = []; // colourful sky balloons (small / medium / large)
-  let boxes = [];         // colourful parachute supply boxes in the sky
-  let groundBoxes = [];   // colourful stacked crates on the meadow floor
-  let objects = [];       // colourful stars, gems & striped orbs (different sizes)
-  let hazards = [];       // crows, pins, storms
+  let partyBalloons = [];    // colourful sky balloons (small / medium / large)
+  let releasedBalloons = []; // detached balloons floating joyfully upward
+  let boxes = [];            // colourful parachute supply boxes in the sky
+  let groundBoxes = [];      // colourful stacked crates on the meadow floor
+  let objects = [];          // colourful stars, gems & striped orbs (different sizes)
+  let hazards = [];          // crows, pins, storms
   let particles = [];
+  let ripples = [];          // expanding ring ripples for attach / release feedback
   let popups = [];
   let windStreaks = [];
+
+  // Mouse selection & balloon-attaching state
+  let nextUid = 1;
+  let selectedEntity = null;
+  let hoverInfo = null;      // { kind, entity, balloonIndex?, wx, wy }
+  let mouseWorld = { x: 0, y: 0, inside: false };
 
   let highestCoinY = -200;
   let highestFuelY = -220;
@@ -612,24 +642,56 @@
     const wallW = getWallWidth();
     const kinds = ["star", "gem", "orb"];
     const kind = opts.kind || kinds[Math.floor(Math.random() * kinds.length)];
-    const spec = SIZE_SPECS[opts.sizeIdx !== undefined ? opts.sizeIdx : Math.floor(Math.random() * 3)];
+    const sizeIdx = opts.sizeIdx !== undefined ? opts.sizeIdx : Math.floor(Math.random() * 3);
+    const spec = SIZE_SPECS[sizeIdx];
+    const pal = GEM_PALETTES[opts.palIdx !== undefined ? opts.palIdx : Math.floor(Math.random() * GEM_PALETTES.length)];
     const margin = wallW + spec.objR + 18;
     const x = opts.x !== undefined ? opts.x : margin + Math.random() * Math.max(40, viewW - margin * 2);
+    const kindName = kind === "star" ? "Star" : kind === "gem" ? "Gem" : "Toy Orb";
     objects.push({
+      uid: nextUid++,
+      entityType: "object",
+      label: `${spec.label[0].toUpperCase() + spec.label.slice(1)} ${kindName}`,
       kind,
       x: clamp(x, margin, viewW - margin),
       y: worldY,
+      baseY: worldY,
+      floorY: null,
+      vy: 0,
       r: spec.objR,
+      weight: sizeIdx + 1,
       sizeLabel: spec.label,
       pts: spec.pts + 5,
-      pal: GEM_PALETTES[opts.palIdx !== undefined ? opts.palIdx : Math.floor(Math.random() * GEM_PALETTES.length)],
+      pal,
       spin: (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 1.1),
       angle: Math.random() * Math.PI * 2,
       bob: Math.random() * Math.PI * 2,
+      wiggle: 0,
+      attached: [],
       collected: false,
       showcase: Boolean(opts.showcase),
     });
     if (!opts.showcase) highestObjectY = Math.min(highestObjectY, worldY);
+  }
+
+  function makeGroundBox(x, y, size, pal, style, angle, label, weight) {
+    return {
+      uid: nextUid++,
+      entityType: "box",
+      isGroundBox: true,
+      label,
+      x,
+      y,
+      floorY: y,
+      vy: 0,
+      size,
+      weight,
+      pal,
+      style,
+      angle,
+      wiggle: 0,
+      attached: [],
+    };
   }
 
   function buildShowcaseSprites() {
@@ -644,26 +706,26 @@
     // Colourful ground boxes (small, medium, large) stacked neatly on left side of launch pad
     if (center - padHalf - leftEdge > 60) {
       const lx1 = leftEdge + 26;
-      groundBoxes.push({ x: lx1, y: floorTopY - 27, size: 54, pal: BOX_PALETTES[1], style: "crate", angle: 0 });
-      groundBoxes.push({ x: lx1 + 2, y: floorTopY - 54 - 14, size: 28, pal: BOX_PALETTES[0], style: "gift", angle: -0.05 });
+      groundBoxes.push(makeGroundBox(lx1, floorTopY - 27, 54, BOX_PALETTES[1], "crate", 0, "Blue Crate", 3));
+      groundBoxes.push(makeGroundBox(lx1 + 2, floorTopY - 54 - 14, 28, BOX_PALETTES[0], "gift", -0.05, "Coral Gift", 1));
       if (center - padHalf - leftEdge > 125) {
-        groundBoxes.push({ x: lx1 + 52, y: floorTopY - 20, size: 40, pal: BOX_PALETTES[2], style: "crate", angle: 0 });
+        groundBoxes.push(makeGroundBox(lx1 + 52, floorTopY - 20, 40, BOX_PALETTES[2], "crate", 0, "Gold Box", 2));
       }
       if (center - padHalf - leftEdge > 180) {
-        groundBoxes.push({ x: lx1 + 94, y: floorTopY - 14, size: 28, pal: BOX_PALETTES[4], style: "gift", angle: 0.04 });
+        groundBoxes.push(makeGroundBox(lx1 + 94, floorTopY - 14, 28, BOX_PALETTES[4], "gift", 0.04, "Purple Gift", 1));
       }
     }
 
     // Colourful ground boxes (small, medium, large) stacked neatly on right side of launch pad
     if (rightEdge - (center + padHalf) > 60) {
       const rx1 = rightEdge - 28;
-      groundBoxes.push({ x: rx1, y: floorTopY - 27, size: 54, pal: BOX_PALETTES[3], style: "gift", angle: 0 });
-      groundBoxes.push({ x: rx1 - 4, y: floorTopY - 54 - 20, size: 40, pal: BOX_PALETTES[5], style: "crate", angle: 0.04 });
+      groundBoxes.push(makeGroundBox(rx1, floorTopY - 27, 54, BOX_PALETTES[3], "gift", 0, "Green Gift", 3));
+      groundBoxes.push(makeGroundBox(rx1 - 4, floorTopY - 54 - 20, 40, BOX_PALETTES[5], "crate", 0.04, "Amber Crate", 2));
       if (rightEdge - (center + padHalf) > 125) {
-        groundBoxes.push({ x: rx1 - 52, y: floorTopY - 14, size: 28, pal: BOX_PALETTES[0], style: "gift", angle: 0 });
+        groundBoxes.push(makeGroundBox(rx1 - 52, floorTopY - 14, 28, BOX_PALETTES[0], "gift", 0, "Coral Gift", 1));
       }
       if (rightEdge - (center + padHalf) > 180) {
-        groundBoxes.push({ x: rx1 - 92, y: floorTopY - 20, size: 40, pal: BOX_PALETTES[1], style: "crate", angle: -0.03 });
+        groundBoxes.push(makeGroundBox(rx1 - 92, floorTopY - 20, 40, BOX_PALETTES[1], "crate", -0.03, "Blue Box", 2));
       }
     }
 
@@ -771,6 +833,180 @@
     }
   }
 
+  function addRipple(x, y, color = "#ffffff", maxR = 38) {
+    ripples.push({ x, y, r: 6, maxR, color, life: 0.45, maxLife: 0.45 });
+  }
+
+  // ---------- Attach & Release Balloon Helpers ----------
+  function getEntityAttachAnchor(entity) {
+    if (entity.entityType === "box") {
+      return { x: entity.x, y: entity.y - entity.size / 2 };
+    }
+    return { x: entity.x, y: entity.y - entity.r * 0.9 };
+  }
+
+  function getAttachedBalloonWorldPos(entity, ab, index, total) {
+    const anchor = getEntityAttachAnchor(entity);
+    const spread = total <= 1 ? 0 : (index / (total - 1) - 0.5) * Math.min(92, total * 28);
+    const arcLift = Math.abs(spread) * 0.16;
+    const sway = Math.sin(elapsed * 2.1 + ab.phase) * 7;
+    const bob = Math.cos(elapsed * 2.6 + ab.phase * 1.3) * 4;
+    return {
+      x: anchor.x + spread + sway,
+      y: anchor.y - ab.tetherLen + arcLift + bob,
+      ax: anchor.x,
+      ay: anchor.y,
+    };
+  }
+
+  function attachBalloonToEntity(entity, pal, r) {
+    if (!entity) return;
+    const usedPal = pal || BALLOON_PALETTES[Math.floor(Math.random() * BALLOON_PALETTES.length)];
+    const usedR = r || (15 + Math.floor(Math.random() * 2) * 5);
+    if (entity.attached.length >= 6) {
+      addPopup(entity.x, entity.y - 36, "MAX 6 BALLOONS", "#ffd43b", 14);
+      return;
+    }
+    entity.attached.push({
+      pal: usedPal,
+      r: usedR,
+      tetherLen: 46 + (entity.attached.length % 3) * 14,
+      phase: Math.random() * Math.PI * 2,
+    });
+    entity.wiggle = 0.55;
+    const anchor = getEntityAttachAnchor(entity);
+    addRipple(anchor.x, anchor.y, usedPal.main, 42);
+    spawnBurst(anchor.x, anchor.y - 16, usedPal.light, 10, 130);
+    sfx.attach(entity.attached.length);
+    score += 10;
+
+    const lifting = entity.attached.length >= entity.weight;
+    addPopup(
+      anchor.x,
+      anchor.y - 30,
+      lifting ? `LIFT OFF! (${entity.attached.length}/${entity.weight})` : `ATTACHED ${entity.attached.length}/${entity.weight}`,
+      lifting ? "#80ed99" : usedPal.light,
+      15
+    );
+    updateAttachToolbar();
+  }
+
+  function releaseBalloon(entity, index) {
+    if (!entity || !entity.attached || index < 0 || index >= entity.attached.length) return;
+    const total = entity.attached.length;
+    const ab = entity.attached[index];
+    const pos = getAttachedBalloonWorldPos(entity, ab, index, total);
+    entity.attached.splice(index, 1);
+    entity.wiggle = 0.45;
+
+    // Launch released balloon joyfully upward with wobble & ribbon trail
+    releasedBalloons.push({
+      x: pos.x,
+      y: pos.y,
+      vx: (Math.random() - 0.5) * 48 + (pos.x - pos.ax) * 0.9,
+      vy: -135 - Math.random() * 65,
+      r: ab.r,
+      pal: ab.pal,
+      bob: ab.phase,
+      life: 4.5,
+    });
+
+    addRipple(pos.ax, pos.ay, "#ff6b6b", 44);
+    addRipple(pos.x, pos.y, ab.pal.light, 36);
+    spawnBurst(pos.x, pos.y + ab.r * 0.8, "#ffffff", 8, 120);
+    spawnBurst(pos.x, pos.y, ab.pal.main, 10, 145);
+    sfx.release();
+    addPopup(pos.x, pos.y - ab.r - 10, "RELEASED!", "#ffe066", 15);
+    updateAttachToolbar();
+  }
+
+  function releaseAllBalloons(entity) {
+    if (!entity || !entity.attached.length) return;
+    const count = entity.attached.length;
+    for (let i = count - 1; i >= 0; i--) {
+      releaseBalloon(entity, i);
+    }
+    addPopup(entity.x, entity.y - 44, `RELEASED ${count}!`, "#ffd43b", 18);
+  }
+
+  function updateAttachToolbar() {
+    if (mode !== MODE.PLAYING || !selectedEntity) {
+      attachToolbar.hidden = true;
+      return;
+    }
+    // Check selected entity still exists
+    const exists =
+      groundBoxes.includes(selectedEntity) || objects.includes(selectedEntity);
+    if (!exists) {
+      selectedEntity = null;
+      attachToolbar.hidden = true;
+      return;
+    }
+    const count = selectedEntity.attached.length;
+    const status = count >= selectedEntity.weight ? "↑ LIFTING" : `${count}/${selectedEntity.weight}`;
+    attachInfo.textContent = `${selectedEntity.label} • ${status}`;
+    btnReleaseOne.disabled = count === 0;
+    btnReleaseAll.disabled = count === 0;
+    btnAttachBalloon.disabled = count >= 6;
+    attachToolbar.hidden = false;
+  }
+
+  function hitTestCanvas(wx, wy) {
+    // 1. Check attached balloons first (so players can click one directly to release it)
+    const allInteractables = [...groundBoxes, ...objects];
+    for (let eIdx = allInteractables.length - 1; eIdx >= 0; eIdx--) {
+      const ent = allInteractables[eIdx];
+      if (!ent.attached || !ent.attached.length) continue;
+      for (let i = ent.attached.length - 1; i >= 0; i--) {
+        const ab = ent.attached[i];
+        const pos = getAttachedBalloonWorldPos(ent, ab, i, ent.attached.length);
+        if (Math.hypot(wx - pos.x, wy - pos.y) <= ab.r + 10) {
+          return { kind: "attachedBalloon", entity: ent, balloonIndex: i, wx: pos.x, wy: pos.y };
+        }
+      }
+    }
+
+    // 2. If an object is already selected, allow clicking a free floating sky balloon to attach it
+    if (selectedEntity) {
+      for (let i = partyBalloons.length - 1; i >= 0; i--) {
+        const b = partyBalloons[i];
+        const by = b.y + Math.cos(b.bob * 1.15) * 6;
+        if (Math.hypot(wx - b.x, wy - by) <= b.r + 10) {
+          return { kind: "skyBalloon", entity: b, index: i, wx: b.x, wy: by };
+        }
+      }
+    }
+
+    // 3. Check ground boxes
+    for (let i = groundBoxes.length - 1; i >= 0; i--) {
+      const gb = groundBoxes[i];
+      const half = gb.size / 2 + 6;
+      if (Math.abs(wx - gb.x) <= half && Math.abs(wy - gb.y) <= half) {
+        return { kind: "object", entity: gb, wx: gb.x, wy: gb.y };
+      }
+    }
+
+    // 4. Check object sprites (stars, gems, orbs)
+    for (let i = objects.length - 1; i >= 0; i--) {
+      const o = objects[i];
+      const oy = o.y + Math.sin(o.bob) * 5;
+      if (Math.hypot(wx - o.x, wy - oy) <= o.r + 10) {
+        return { kind: "object", entity: o, wx: o.x, wy: oy };
+      }
+    }
+
+    // 5. Check free floating sky balloons (hint or select nearest)
+    for (let i = partyBalloons.length - 1; i >= 0; i--) {
+      const b = partyBalloons[i];
+      const by = b.y + Math.cos(b.bob * 1.15) * 6;
+      if (Math.hypot(wx - b.x, wy - by) <= b.r + 8) {
+        return { kind: "freeBalloon", entity: b, index: i, wx: b.x, wy: by };
+      }
+    }
+
+    return null;
+  }
+
   function triggerShake(magnitude, duration) {
     shakeMag = Math.max(shakeMag, magnitude);
     shakeTime = Math.max(shakeTime, duration);
@@ -810,12 +1046,17 @@
     fuels = [];
     updrafts = [];
     partyBalloons = [];
+    releasedBalloons = [];
     boxes = [];
     groundBoxes = [];
     objects = [];
     hazards = [];
     particles = [];
+    ripples = [];
     popups = [];
+    selectedEntity = null;
+    hoverInfo = null;
+    attachToolbar.hidden = true;
 
     highestCoinY = -220;
     highestFuelY = -360;
@@ -878,8 +1119,10 @@
     hud.hidden = true;
     windIndicator.hidden = true;
     touchControls.hidden = true;
+    attachToolbar.hidden = true;
     comboBadge.hidden = true;
     pauseOverlay.hidden = true;
+    selectedEntity = null;
 
     const reasonMap = {
       popped: { badge: "BALLOON POPPED", title: "Too Many Hazards!" },
@@ -994,6 +1237,20 @@
       return;
     }
 
+    if (mode === MODE.PLAYING && selectedEntity) {
+      if (code === "KeyB") {
+        attachBalloonToEntity(selectedEntity);
+        return;
+      }
+      if (code === "KeyR") {
+        if (e.shiftKey) releaseAllBalloons(selectedEntity);
+        else if (selectedEntity.attached.length > 0) {
+          releaseBalloon(selectedEntity, selectedEntity.attached.length - 1);
+        }
+        return;
+      }
+    }
+
     if (code === "ArrowLeft" || code === "KeyA") keys.left = true;
     if (code === "ArrowRight" || code === "KeyD") keys.right = true;
     if (code === "Space" || code === "ArrowUp" || code === "KeyW") {
@@ -1012,6 +1269,61 @@
   canvas.addEventListener("pointerdown", (e) => {
     if (mode !== MODE.PLAYING) return;
     sfx.unlock();
+
+    const rect = canvas.getBoundingClientRect();
+    const wx = e.clientX - rect.left;
+    const wy = e.clientY - rect.top + cameraY;
+    mouseWorld.x = wx;
+    mouseWorld.y = wy;
+    mouseWorld.inside = true;
+
+    const hit = hitTestCanvas(wx, wy);
+
+    // Right-click releases an attached balloon
+    if (e.button === 2) {
+      if (hit && hit.kind === "attachedBalloon") {
+        releaseBalloon(hit.entity, hit.balloonIndex);
+      } else if (hit && hit.kind === "object" && hit.entity.attached.length > 0) {
+        releaseBalloon(hit.entity, hit.entity.attached.length - 1);
+      } else if (selectedEntity && selectedEntity.attached.length > 0) {
+        releaseBalloon(selectedEntity, selectedEntity.attached.length - 1);
+      }
+      return;
+    }
+
+    // Left-click interactions: release attached balloon / attach sky balloon / select object
+    if (hit) {
+      if (hit.kind === "attachedBalloon") {
+        selectedEntity = hit.entity;
+        releaseBalloon(hit.entity, hit.balloonIndex);
+        return;
+      }
+      if (hit.kind === "skyBalloon" && selectedEntity) {
+        const b = hit.entity;
+        partyBalloons.splice(hit.index, 1);
+        attachBalloonToEntity(selectedEntity, b.pal, b.r);
+        return;
+      }
+      if (hit.kind === "object") {
+        if (selectedEntity === hit.entity) {
+          // Clicking the already selected object attaches a fresh balloon right away!
+          attachBalloonToEntity(hit.entity);
+        } else {
+          selectedEntity = hit.entity;
+          hit.entity.wiggle = 0.35;
+          addRipple(hit.wx, hit.wy, "#ffe066", 34);
+          sfx.select();
+          updateAttachToolbar();
+        }
+        return;
+      }
+      if (hit.kind === "freeBalloon") {
+        addPopup(hit.wx, hit.wy - hit.entity.r - 8, "SELECT A BOX FIRST!", "#ffffff", 13);
+        return;
+      }
+    }
+
+    // Otherwise hold mouse in open sky to lift & glide the main hot-air balloon
     pointer.active = true;
     pointer.id = e.pointerId;
     pointer.x = e.clientX;
@@ -1019,20 +1331,67 @@
   });
 
   canvas.addEventListener("pointermove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const wx = e.clientX - rect.left;
+    const wy = e.clientY - rect.top + cameraY;
+    mouseWorld.x = wx;
+    mouseWorld.y = wy;
+    mouseWorld.inside = true;
+
+    if (mode === MODE.PLAYING && !pointer.active) {
+      hoverInfo = hitTestCanvas(wx, wy);
+      canvas.style.cursor = hoverInfo ? "pointer" : "default";
+    } else if (pointer.active) {
+      canvas.style.cursor = "grabbing";
+    }
+
     if (pointer.active && e.pointerId === pointer.id) {
       pointer.x = e.clientX;
     }
+  });
+
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
   });
 
   function releasePointer(e) {
     if (pointer.active && (e.pointerId === pointer.id || e.pointerId === undefined)) {
       pointer.active = false;
       pointer.id = null;
+      canvas.style.cursor = hoverInfo ? "pointer" : "default";
     }
   }
   canvas.addEventListener("pointerup", releasePointer);
   canvas.addEventListener("pointercancel", releasePointer);
-  canvas.addEventListener("pointerleave", releasePointer);
+  canvas.addEventListener("pointerleave", (e) => {
+    mouseWorld.inside = false;
+    hoverInfo = null;
+    releasePointer(e);
+  });
+
+  // Attach / Release Toolbar buttons
+  btnAttachBalloon.addEventListener("click", (e) => {
+    e.stopPropagation();
+    sfx.unlock();
+    if (selectedEntity) attachBalloonToEntity(selectedEntity);
+  });
+  btnReleaseOne.addEventListener("click", (e) => {
+    e.stopPropagation();
+    sfx.unlock();
+    if (selectedEntity && selectedEntity.attached.length > 0) {
+      releaseBalloon(selectedEntity, selectedEntity.attached.length - 1);
+    }
+  });
+  btnReleaseAll.addEventListener("click", (e) => {
+    e.stopPropagation();
+    sfx.unlock();
+    if (selectedEntity) releaseAllBalloons(selectedEntity);
+  });
+  btnDeselect.addEventListener("click", (e) => {
+    e.stopPropagation();
+    selectedEntity = null;
+    updateAttachToolbar();
+  });
 
   // Touch control buttons
   function bindTouchButton(el, prop) {
@@ -1440,14 +1799,33 @@
       }
     }
 
-    // Update colourful object sprites (stars, gems, orbs)
+    // Update colourful object sprites (stars, gems, orbs) — including attached-balloon lift physics
     for (let i = objects.length - 1; i >= 0; i--) {
       const o = objects[i];
       o.bob += dt * 2.9;
       o.angle += o.spin * dt;
+      if (o.wiggle > 0) o.wiggle = Math.max(0, o.wiggle - dt);
+
+      // Lift upward when balloons are attached to this object
+      if (o.attached.length > 0) {
+        const excess = o.attached.length - o.weight + 0.85;
+        o.vy = lerp(o.vy, -clamp(excess * 48, 18, 120), Math.min(1, dt * 3));
+        o.y += o.vy * dt;
+        const minTop = cameraY + 115;
+        if (o.y < minTop) {
+          o.y = minTop;
+          o.vy = 0;
+        }
+      }
+
       const oy = o.y + Math.sin(o.bob) * 5;
-      if (!o.collected && Math.hypot(balloon.x - o.x, balloon.y - oy) < balloon.radius + o.r + 6) {
+      // Only auto-collect objects that have NO attached balloons (so players can play with attached objects!)
+      if (!o.collected && o.attached.length === 0 && Math.hypot(balloon.x - o.x, balloon.y - oy) < balloon.radius + o.r + 6) {
         o.collected = true;
+        if (selectedEntity === o) {
+          selectedEntity = null;
+          updateAttachToolbar();
+        }
         combo += 1;
         comboTimer = 3.2;
         score += o.pts;
@@ -1457,9 +1835,77 @@
         addPopup(o.x, oy - 12, `+${o.pts}`, "#ffffff", 16);
       }
       if (o.collected || o.y > cameraY + viewH + 150) {
+        if (selectedEntity === o) {
+          selectedEntity = null;
+          updateAttachToolbar();
+        }
         objects.splice(i, 1);
       }
     }
+
+    // Update ground boxes lift & soft-landing physics based on attached balloons
+    for (const gb of groundBoxes) {
+      if (gb.wiggle > 0) gb.wiggle = Math.max(0, gb.wiggle - dt);
+      if (gb.attached.length >= gb.weight) {
+        const netLift = (gb.attached.length - gb.weight + 0.7) * 95;
+        gb.vy -= netLift * dt;
+        gb.vy = clamp(gb.vy, -130, 80);
+        gb.y += gb.vy * dt;
+        // Keep lifted showcase boxes visible near the top of the frame
+        const minTop = cameraY + 125;
+        if (gb.y < minTop) {
+          gb.y = minTop;
+          gb.vy = Math.max(0, gb.vy);
+        }
+        if (Math.random() < 0.08) {
+          addParticle(gb.x + (Math.random() - 0.5) * gb.size * 0.6, gb.y + gb.size * 0.5, (Math.random() - 0.5) * 20, 35, 3, "#ffffff", 0.35);
+        }
+      } else if (gb.y < gb.floorY) {
+        // Not enough balloons — gently descend back to meadow floor
+        const drag = Math.max(0.28, 1 - gb.attached.length * 0.32);
+        gb.vy += 240 * drag * dt;
+        gb.vy = Math.min(gb.vy, 190 * drag);
+        gb.y += gb.vy * dt;
+        if (gb.y >= gb.floorY) {
+          gb.y = gb.floorY;
+          if (gb.vy > 45) {
+            spawnBurst(gb.x, gb.floorY + gb.size / 2, "#c3fae8", 6, 70);
+            gb.wiggle = 0.25;
+          }
+          gb.vy = 0;
+        }
+      }
+    }
+
+    // Update released balloons floating skyward
+    for (let i = releasedBalloons.length - 1; i >= 0; i--) {
+      const rb = releasedBalloons[i];
+      rb.bob += dt * 4.2;
+      rb.life -= dt;
+      rb.vx += Math.sin(rb.bob * 1.6) * 22 * dt;
+      rb.vx *= Math.pow(0.5, dt);
+      rb.vy -= 40 * dt;
+      rb.x += rb.vx * dt;
+      rb.y += rb.vy * dt;
+      if (Math.random() < 0.35) {
+        addParticle(rb.x, rb.y + rb.r, (Math.random() - 0.5) * 18, 28, 2.5, rb.pal.light, 0.35);
+      }
+      if (rb.life <= 0 || rb.y < cameraY - 120) {
+        releasedBalloons.splice(i, 1);
+      }
+    }
+
+    // Update expanding ripple rings
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const rp = ripples[i];
+      rp.life -= dt;
+      const t = 1 - Math.max(0, rp.life / rp.maxLife);
+      rp.r = 6 + (rp.maxR - 6) * t;
+      if (rp.life <= 0) ripples.splice(i, 1);
+    }
+
+    // Keep attach toolbar synced with live lift status
+    if (selectedEntity) updateAttachToolbar();
 
     // Update particles & floating popups
     updateParticles(dt);
@@ -1596,9 +2042,10 @@
     // 6. Colourful hills, meadow floor, launch pad & ground boxes
     if (cameraY + viewH > -180) {
       drawGround();
-      for (const gb of groundBoxes) {
-        drawBoxSprite(gb.x, gb.y, gb.size, gb.pal, gb.style, gb.angle, false, 0);
-      }
+    }
+    for (const gb of groundBoxes) {
+      const wig = gb.wiggle > 0 ? Math.sin(elapsed * 32) * gb.wiggle * 0.14 : 0;
+      drawBoxSprite(gb.x, gb.y, gb.size, gb.pal, gb.style, gb.angle + wig, false, 0);
     }
 
     // 7. Best altitude dashed record line
@@ -1658,6 +2105,27 @@
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+
+    // 12b. Attached balloons + tether strings, selection halos & hover previews
+    drawAttachedBalloonSystems();
+
+    // 12c. Released balloons floating freely upward
+    for (const rb of releasedBalloons) {
+      drawPartyBalloon(rb);
+    }
+
+    // 12d. Expanding attach/release ripple rings
+    for (const rp of ripples) {
+      const a = clamp(rp.life / rp.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a * 0.9;
+      ctx.strokeStyle = rp.color;
+      ctx.lineWidth = 3.5 * a + 1;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 13. Player Balloon
     if (mode !== MODE.GAMEOVER || balloon.hearts > 0) {
@@ -2558,6 +3026,124 @@
     }
 
     ctx.restore();
+  }
+
+  function drawAttachedBalloonSystems() {
+    const allInteractables = [...groundBoxes, ...objects];
+
+    // Preview tether line when hovering over a free sky balloon with an object selected
+    if (selectedEntity && hoverInfo && hoverInfo.kind === "skyBalloon") {
+      const anchor = getEntityAttachAnchor(selectedEntity);
+      ctx.save();
+      ctx.setLineDash([7, 6]);
+      ctx.strokeStyle = "#80ed99";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y);
+      ctx.lineTo(hoverInfo.wx, hoverInfo.wy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Draw hover / selection ring on boxes & objects
+    for (const ent of allInteractables) {
+      const isSelected = selectedEntity === ent;
+      const isHovered = hoverInfo && hoverInfo.kind === "object" && hoverInfo.entity === ent;
+      if (isSelected || isHovered) {
+        const ringR = ent.entityType === "box" ? ent.size * 0.68 : ent.r + 11;
+        const pulse = isSelected ? 1 + Math.sin(elapsed * 6) * 0.06 : 1;
+        ctx.save();
+        ctx.translate(ent.x, ent.y);
+        ctx.scale(pulse, pulse);
+        ctx.setLineDash([7, 5]);
+        ctx.lineDashOffset = isSelected ? -elapsed * 26 : 0;
+        ctx.strokeStyle = isSelected ? "#ffe066" : "rgba(255, 255, 255, 0.9)";
+        ctx.lineWidth = isSelected ? 3.5 : 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Draw attached tether strings & balloons
+      if (ent.attached && ent.attached.length > 0) {
+        const total = ent.attached.length;
+        for (let i = 0; i < total; i++) {
+          const ab = ent.attached[i];
+          const pos = getAttachedBalloonWorldPos(ent, ab, i, total);
+          const isHoveredBall =
+            hoverInfo &&
+            hoverInfo.kind === "attachedBalloon" &&
+            hoverInfo.entity === ent &&
+            hoverInfo.balloonIndex === i;
+
+          // Curved taut tether string
+          ctx.save();
+          ctx.strokeStyle = isHoveredBall ? "#ff6b6b" : "rgba(255, 255, 255, 0.92)";
+          ctx.lineWidth = isHoveredBall ? 2.6 : 1.9;
+          ctx.beginPath();
+          ctx.moveTo(pos.ax, pos.ay);
+          ctx.quadraticCurveTo(
+            (pos.ax + pos.x) * 0.5 + Math.sin(elapsed * 2 + ab.phase) * 4,
+            (pos.ay + pos.y) * 0.5,
+            pos.x,
+            pos.y + ab.r * 1.12
+          );
+          ctx.stroke();
+          ctx.restore();
+
+          // Balloon body
+          drawPartyBalloon({
+            x: pos.x,
+            y: pos.y,
+            r: ab.r,
+            pal: ab.pal,
+            bob: ab.phase + elapsed * 1.2,
+          });
+
+          // Snip/release hover feedback ring
+          if (isHoveredBall) {
+            ctx.save();
+            ctx.setLineDash([5, 4]);
+            ctx.strokeStyle = "#ff4d4f";
+            ctx.lineWidth = 2.8;
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, ab.r + 7, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.font = '800 13px "Segoe UI", system-ui, sans-serif';
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#ffffff";
+            ctx.strokeStyle = "rgba(20, 32, 48, 0.85)";
+            ctx.lineWidth = 3;
+            ctx.strokeText("✂", pos.x, pos.y - ab.r - 9);
+            ctx.fillText("✂", pos.x, pos.y - ab.r - 9);
+            ctx.restore();
+          }
+        }
+      }
+
+      // Compact count badge below hovered, selected, or ballooned objects
+      if (isSelected || isHovered || (ent.attached && ent.attached.length > 0)) {
+        const badgeY = ent.entityType === "box" ? ent.y + ent.size / 2 + 16 : ent.y + ent.r + 18;
+        const count = ent.attached ? ent.attached.length : 0;
+        const lifting = count >= ent.weight;
+        const text = lifting ? `${count}/${ent.weight} ↑` : `${count}/${ent.weight}`;
+        ctx.save();
+        ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
+        const tw = ctx.measureText(text).width + 14;
+        ctx.fillStyle = lifting ? "rgba(24, 169, 153, 0.92)" : "rgba(27, 40, 56, 0.82)";
+        ctx.beginPath();
+        ctx.roundRect(ent.x - tw / 2, badgeY - 12, tw, 18, 9);
+        ctx.fill();
+        ctx.fillStyle = lifting ? "#ffffff" : "#ffe066";
+        ctx.textAlign = "center";
+        ctx.fillText(text, ent.x, badgeY + 1);
+        ctx.restore();
+      }
+    }
   }
 
   // ---------- Main RAF Loop ----------

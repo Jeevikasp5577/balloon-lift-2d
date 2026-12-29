@@ -309,6 +309,7 @@ body {
 .milestone-banner[hidden],
 .wind-indicator[hidden],
 .touch-controls[hidden],
+.attach-toolbar[hidden],
 .new-record[hidden] {
   display: none !important;
 }
@@ -543,6 +544,96 @@ body {
   letter-spacing: 0.08em;
 }
 
+/* Selected Object Attach / Release Toolbar */
+.attach-toolbar {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 28px rgba(15, 35, 66, 0.24);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: toolbarIn 0.2s ease;
+  max-width: calc(100vw - 32px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+@keyframes toolbarIn {
+  from { transform: translate(-50%, 10px) scale(0.95); opacity: 0; }
+  to { transform: translate(-50%, 0) scale(1); opacity: 1; }
+}
+
+.attach-info {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.attach-btn {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 7px 13px;
+  border-radius: 999px;
+  transition: transform 0.12s ease, filter 0.12s ease, opacity 0.15s ease;
+  white-space: nowrap;
+}
+
+.attach-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.attach-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.attach-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.attach-add {
+  background: linear-gradient(135deg, #06d6a0, #18a999);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(24, 169, 153, 0.3);
+}
+
+.attach-release {
+  background: linear-gradient(135deg, #ff7b54, #e55039);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(229, 80, 57, 0.28);
+}
+
+.attach-release-all {
+  background: rgba(27, 40, 56, 0.12);
+  color: var(--ink);
+}
+
+.attach-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(27, 40, 56, 0.08);
+  color: var(--ink-soft);
+  font-size: 16px;
+}
+
 /* Mobile Touch Bar */
 .touch-controls {
   position: absolute;
@@ -627,6 +718,12 @@ body {
   .wind-indicator {
     top: 98px;
     right: 22px;
+  }
+
+  .attach-toolbar {
+    bottom: 84px;
+    padding: 6px 10px;
+    gap: 5px;
   }
 
   .toast-layer {
