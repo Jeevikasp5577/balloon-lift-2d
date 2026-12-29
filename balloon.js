@@ -377,6 +377,7 @@
   let selectedEntity = null;
   let hoverInfo = null;      // { kind, entity, balloonIndex?, wx, wy }
   let mouseWorld = { x: 0, y: 0, inside: false };
+  let dragState = { active: false, entity: null, startX: 0, moved: false, id: null };
 
   let highestCoinY = -200;
   let highestFuelY = -220;
@@ -1862,16 +1863,17 @@
         return;
       }
       if (hit.kind === "object") {
-        if (selectedEntity === hit.entity) {
-          // Clicking the already selected object attaches a fresh balloon right away!
-          attachBalloonToEntity(hit.entity);
-        } else {
+        if (selectedEntity !== hit.entity) {
           selectedEntity = hit.entity;
           hit.entity.wiggle = 0.35;
           addRipple(hit.wx, hit.wy, "#ffe066", 34);
           sfx.select();
           updateAttachToolbar();
+          dragState = { active: true, entity: hit.entity, startX: wx, moved: false, id: e.pointerId, justSelected: true };
+        } else {
+          dragState = { active: true, entity: hit.entity, startX: wx, moved: false, id: e.pointerId, justSelected: false };
         }
+        canvas.setPointerCapture?.(e.pointerId);
         return;
       }
       if (hit.kind === "freeBalloon") {
@@ -1895,6 +1897,16 @@
     mouseWorld.y = wy;
     mouseWorld.inside = true;
 
+    if (dragState.active && e.pointerId === dragState.id && dragState.entity) {
+      if (Math.abs(wx - dragState.startX) > 7) dragState.moved = true;
+      if (dragState.moved) {
+        const dx = wx - dragState.entity.x;
+        dragState.entity.vx = clamp(dx * 7.5, -240, 240);
+        canvas.style.cursor = "grabbing";
+      }
+      return;
+    }
+
     if (mode === MODE.PLAYING && !pointer.active) {
       hoverInfo = hitTestCanvas(wx, wy);
       canvas.style.cursor = hoverInfo ? "pointer" : "default";
@@ -1912,6 +1924,14 @@
   });
 
   function releasePointer(e) {
+    if (dragState.active && (e.pointerId === dragState.id || e.pointerId === undefined)) {
+      const ds = dragState;
+      dragState = { active: false, entity: null, startX: 0, moved: false, id: null };
+      if (!ds.moved && !ds.justSelected && ds.entity && mode === MODE.PLAYING) {
+        attachBalloonToEntity(ds.entity);
+      }
+      canvas.style.cursor = hoverInfo ? "pointer" : "default";
+    }
     if (pointer.active && (e.pointerId === pointer.id || e.pointerId === undefined)) {
       pointer.active = false;
       pointer.id = null;
@@ -2030,6 +2050,17 @@
       updateClouds(dt);
       updateParticles(dt);
       return;
+    }
+
+    // Smooth horizontal steering for the currently selected object (A/D or Left/Right)
+    if (selectedEntity && (keys.left || keys.right || touchBtns.left || touchBtns.right)) {
+      let objSteer = 0;
+      if (keys.left || touchBtns.left) objSteer -= 1;
+      if (keys.right || touchBtns.right) objSteer += 1;
+      if (objSteer !== 0) {
+        const massFactor = 1 / Math.sqrt(Math.max(1, selectedEntity.weight || 1));
+        selectedEntity.vx += objSteer * 560 * massFactor * dt;
+      }
     }
 
     // Milestone toast hide timer
