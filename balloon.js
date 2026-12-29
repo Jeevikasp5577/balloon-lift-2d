@@ -197,6 +197,11 @@
       this.tone(480, 920, 0.18, "sine", 0.08, 0.06);
     }
 
+    thud(intensity = 0.6) {
+      const vol = clamp(0.04 + intensity * 0.08, 0.04, 0.13);
+      this.tone(135, 52, 0.14, "triangle", vol);
+    }
+
     toggleMute() {
       this.muted = !this.muted;
       if (this.muted) this.setBurner(false);
@@ -667,6 +672,9 @@
       angle: Math.random() * Math.PI * 2,
       bob: Math.random() * Math.PI * 2,
       wiggle: 0,
+      squash: 0,
+      hasBeenLifted: false,
+      physicsState: "floating",
       attached: [],
       collected: false,
       showcase: Boolean(opts.showcase),
@@ -690,6 +698,8 @@
       style,
       angle,
       wiggle: 0,
+      squash: 0,
+      physicsState: "grounded",
       attached: [],
     };
   }
@@ -837,7 +847,157 @@
     ripples.push({ x, y, r: 6, maxR, color, life: 0.45, maxLife: 0.45 });
   }
 
-  // ---------- Attach & Release Balloon Helpers ----------
+  // ---------- Attach & Release Balloon Helpers + Physics ----------
+  const ENTITY_GRAVITY = 380;      // px/s^2 downward pull per unit mass
+  const FLOOR_SURFACE_Y = -18;     // worldY of meadow grass / launch pad top
+  const BALLOON_BASE_LIFT = 415;   // upward force of a small (r=15) balloon
+  const BALLOON_SIZE_LIFT = 14;    // extra lift per px of radius above 15
+
+  function getEntityHalfHeight(entity) {
+    return entity.entityType === "box" ? entity.size / 2 : entity.r;
+  }
+
+  function getBalloonLiftForce(ab) {
+    return BALLOON_BASE_LIFT + Math.max(0, ab.r - 15) * BALLOON_SIZE_LIFT;
+  }
+
+  function getEntityForces(entity) {
+    const mass = Math.max(1, entity.weight || 1);
+    const gravityForce = mass * ENTITY_GRAVITY;
+    let liftForce = 0;
+    if (entity.attached && entity.attached.length > 0) {
+      for (const ab of entity.attached) {
+        liftForce += getBalloonLiftForce(ab);
+      }
+    }
+    const netUpward = liftForce - gravityForce;
+    // Screen/world accelY (+ is downward, - is upward)
+    const accelY = (gravityForce - liftForce) / mass;
+    return {
+      mass,
+      gravityForce,
+      liftForce,
+      netUpward,
+      accelY,
+      canLift: netUpward > 0,
+    };
+  }
+
+  function getEntitySupportFloorY(entity) {
+    const halfH = getEntityHalfHeight(entity);
+    let supportTop = FLOOR_SURFACE_Y;
+
+    // Allow ground boxes to stack naturally on top of other ground boxes beneath them
+    if (entity.isGroundBox) {
+      const myHalfW = entity.size / 2;
+      const myBottom = entity.y + halfH;
+      for (const other of groundBoxes) {
+        if (other === entity) continue;
+        const otherHalfW = other.size / 2;
+        const otherHalfH = other.size / 2;
+        const overlapX = Math.min(entity.x + myHalfW, other.x + otherHalfW) - Math.max(entity.x - myHalfW, other.x - otherHalfW);
+        const minW = Math.min(entity.size, other.size);
+        if (overlapX > minW * 0.4) {
+          const otherTop = other.y - otherHalfH;
+          // Only land on boxes whose top is at/below our bottom (with tiny tolerance)
+          if (otherTop >= myBottom - 10 && otherTop < supportTop) {
+            supportTop = otherTop;
+          }
+        }
+      }
+    }
+
+    return supportTop - halfH;
+  }
+
+  function stepEntityPhysics(entity, dt) {
+    if (entity.wiggle > 0) entity.wiggle = Math.max(0, entity.wiggle - dt);
+    if (entity.squash > 0) entity.squash *= Math.pow(0.002, dt);
+    else entity.squash = 0;
+
+    // Untouched sky objects float gently in place until a balloon is attached
+    if (entity.entityType === "object" && !entity.hasBeenLifted && entity.attached.length === 0) {
+      entity.physicsState = "floating";
+      return false;
+    }
+
+    const forces = getEntityForces(entity);
+    const supportY = getEntitySupportFloorY(entity);
+    const count = entity.attached.length;
+    const isOnSupport = entity.y >= supportY - 0.5;
+
+    // Apply net acceleration (gravity downward minus balloon buoyant lift upward)
+    if (!isOnSupport || forces.canLift) {
+      entity.vy += forces.accelY * dt;
+    }
+
+    // Air drag: heavier parachute drag when balloons remain attached; crisp free-fall when 0 attached
+    const dragFactor = count === 0 ? 0.62 : Math.pow(0.28, Math.min(1.5, count * 0.45));
+    entity.vy *= Math.pow(dragFactor, dt);
+
+    // Clamp terminal velocities
+    const maxDown = count === 0 ? 520 : Math.max(120, 340 - count * 55);
+    const maxUp = -230;
+    entity.vy = clamp(entity.vy, maxUp, maxDown);
+
+    // Integrate vertical position
+    entity.y += entity.vy * dt;
+
+    // Soft ceiling keep-in-view cushion when rising so players can always release balloons
+    const minTop = cameraY + 118;
+    if (entity.y < minTop) {
+      entity.y = minTop;
+      if (entity.vy < 0) entity.vy = -entity.vy * 0.25;
+    }
+
+    // Floor / stack landing collision with natural bounce, squash, dust puff & thud
+    let landed = false;
+    if (entity.y >= supportY) {
+      const impactVy = entity.vy;
+      entity.y = supportY;
+
+      if (impactVy > 58) {
+        const intensity = clamp(impactVy / 420, 0.15, 1);
+        const restitution = count === 0 ? 0.28 : 0.14;
+        entity.vy = -impactVy * restitution;
+        if (Math.abs(entity.vy) < 34) entity.vy = 0;
+        entity.squash = Math.min(0.45, intensity * 0.42);
+        entity.wiggle = Math.min(0.45, 0.14 + intensity * 0.3);
+        const bottomY = supportY + getEntityHalfHeight(entity);
+        spawnBurst(entity.x, bottomY, "#c3fae8", Math.round(4 + intensity * 6), 55 + intensity * 65);
+        sfx.thud(intensity);
+        landed = true;
+      } else {
+        entity.vy = 0;
+      }
+    }
+
+    // Track readable state for badges & toolbar
+    if (entity.y >= supportY - 1 && Math.abs(entity.vy) < 8 && !forces.canLift) {
+      entity.physicsState = "grounded";
+    } else if (forces.canLift) {
+      entity.physicsState = "lifting";
+    } else {
+      entity.physicsState = "falling";
+    }
+
+    // Gentle breeze particles when actively lifting upward
+    if (entity.physicsState === "lifting" && entity.vy < -15 && Math.random() < 0.09) {
+      const halfH = getEntityHalfHeight(entity);
+      addParticle(
+        entity.x + (Math.random() - 0.5) * halfH * 1.1,
+        entity.y + halfH,
+        (Math.random() - 0.5) * 20,
+        42,
+        2.8,
+        "#ffffff",
+        0.34
+      );
+    }
+
+    return landed;
+  }
+
   function getEntityAttachAnchor(entity) {
     if (entity.entityType === "box") {
       return { x: entity.x, y: entity.y - entity.size / 2 };
@@ -873,18 +1033,26 @@
       tetherLen: 46 + (entity.attached.length % 3) * 14,
       phase: Math.random() * Math.PI * 2,
     });
+    entity.hasBeenLifted = true;
     entity.wiggle = 0.55;
+    entity.squash = 0.18;
     const anchor = getEntityAttachAnchor(entity);
     addRipple(anchor.x, anchor.y, usedPal.main, 42);
     spawnBurst(anchor.x, anchor.y - 16, usedPal.light, 10, 130);
     sfx.attach(entity.attached.length);
     score += 10;
 
-    const lifting = entity.attached.length >= entity.weight;
+    const forces = getEntityForces(entity);
+    const lifting = forces.canLift;
+    if (lifting) {
+      // Small upward tug impulse for crisp liftoff feel
+      entity.vy = Math.min(entity.vy, -36);
+    }
+    const liftPct = Math.round((forces.liftForce / forces.gravityForce) * 100);
     addPopup(
       anchor.x,
       anchor.y - 30,
-      lifting ? `LIFT OFF! (${entity.attached.length}/${entity.weight})` : `ATTACHED ${entity.attached.length}/${entity.weight}`,
+      lifting ? `LIFT OFF! ${liftPct}%` : `LIFT ${liftPct}%`,
       lifting ? "#80ed99" : usedPal.light,
       15
     );
@@ -898,6 +1066,11 @@
     const pos = getAttachedBalloonWorldPos(entity, ab, index, total);
     entity.attached.splice(index, 1);
     entity.wiggle = 0.45;
+    const postForces = getEntityForces(entity);
+    if (!postForces.canLift && entity.vy < 18) {
+      // Slight release dip so the player immediately feels gravity take over
+      entity.vy = Math.max(entity.vy, 18);
+    }
 
     // Launch released balloon joyfully upward with wobble & ribbon trail
     releasedBalloons.push({
@@ -943,7 +1116,12 @@
       return;
     }
     const count = selectedEntity.attached.length;
-    const status = count >= selectedEntity.weight ? "↑ LIFTING" : `${count}/${selectedEntity.weight}`;
+    const forces = getEntityForces(selectedEntity);
+    const pct = Math.round((forces.liftForce / forces.gravityForce) * 100);
+    let status = `${pct}% LIFT`;
+    if (selectedEntity.physicsState === "lifting") status = `↑ LIFTING (${pct}%)`;
+    else if (selectedEntity.physicsState === "falling") status = `↓ FALLING (${pct}%)`;
+    else if (count === 0) status = `GROUNDED • 0/${selectedEntity.weight}`;
     attachInfo.textContent = `${selectedEntity.label} • ${status}`;
     btnReleaseOne.disabled = count === 0;
     btnReleaseAll.disabled = count === 0;
@@ -989,7 +1167,8 @@
     // 4. Check object sprites (stars, gems, orbs)
     for (let i = objects.length - 1; i >= 0; i--) {
       const o = objects[i];
-      const oy = o.y + Math.sin(o.bob) * 5;
+      const bobAmp = o.physicsState === "grounded" ? 0 : (o.physicsState === "floating" ? 5 : 2.5);
+      const oy = o.y + Math.sin(o.bob) * bobAmp;
       if (Math.hypot(wx - o.x, wy - oy) <= o.r + 10) {
         return { kind: "object", entity: o, wx: o.x, wy: oy };
       }
@@ -1799,28 +1978,19 @@
       }
     }
 
-    // Update colourful object sprites (stars, gems, orbs) — including attached-balloon lift physics
+    // Update colourful object sprites (stars, gems, orbs) — gravity & balloon lift physics
     for (let i = objects.length - 1; i >= 0; i--) {
       const o = objects[i];
       o.bob += dt * 2.9;
       o.angle += o.spin * dt;
-      if (o.wiggle > 0) o.wiggle = Math.max(0, o.wiggle - dt);
 
-      // Lift upward when balloons are attached to this object
-      if (o.attached.length > 0) {
-        const excess = o.attached.length - o.weight + 0.85;
-        o.vy = lerp(o.vy, -clamp(excess * 48, 18, 120), Math.min(1, dt * 3));
-        o.y += o.vy * dt;
-        const minTop = cameraY + 115;
-        if (o.y < minTop) {
-          o.y = minTop;
-          o.vy = 0;
-        }
-      }
+      // Apply gravity vs buoyant balloon lifting force
+      stepEntityPhysics(o, dt);
 
-      const oy = o.y + Math.sin(o.bob) * 5;
-      // Only auto-collect objects that have NO attached balloons (so players can play with attached objects!)
-      if (!o.collected && o.attached.length === 0 && Math.hypot(balloon.x - o.x, balloon.y - oy) < balloon.radius + o.r + 6) {
+      const bobAmp = o.physicsState === "grounded" ? 0 : (o.physicsState === "floating" ? 5 : 2.5);
+      const oy = o.y + Math.sin(o.bob) * bobAmp;
+      // Only auto-collect untouched sky objects (so lifted/falling objects remain interactive!)
+      if (!o.collected && !o.hasBeenLifted && o.attached.length === 0 && Math.hypot(balloon.x - o.x, balloon.y - oy) < balloon.radius + o.r + 6) {
         o.collected = true;
         if (selectedEntity === o) {
           selectedEntity = null;
@@ -1834,7 +2004,7 @@
         spawnBurst(o.x, oy, burstCol, 12, 160);
         addPopup(o.x, oy - 12, `+${o.pts}`, "#ffffff", 16);
       }
-      if (o.collected || o.y > cameraY + viewH + 150) {
+      if (o.collected || o.y > cameraY + viewH + 180) {
         if (selectedEntity === o) {
           selectedEntity = null;
           updateAttachToolbar();
@@ -1843,38 +2013,11 @@
       }
     }
 
-    // Update ground boxes lift & soft-landing physics based on attached balloons
-    for (const gb of groundBoxes) {
-      if (gb.wiggle > 0) gb.wiggle = Math.max(0, gb.wiggle - dt);
-      if (gb.attached.length >= gb.weight) {
-        const netLift = (gb.attached.length - gb.weight + 0.7) * 95;
-        gb.vy -= netLift * dt;
-        gb.vy = clamp(gb.vy, -130, 80);
-        gb.y += gb.vy * dt;
-        // Keep lifted showcase boxes visible near the top of the frame
-        const minTop = cameraY + 125;
-        if (gb.y < minTop) {
-          gb.y = minTop;
-          gb.vy = Math.max(0, gb.vy);
-        }
-        if (Math.random() < 0.08) {
-          addParticle(gb.x + (Math.random() - 0.5) * gb.size * 0.6, gb.y + gb.size * 0.5, (Math.random() - 0.5) * 20, 35, 3, "#ffffff", 0.35);
-        }
-      } else if (gb.y < gb.floorY) {
-        // Not enough balloons — gently descend back to meadow floor
-        const drag = Math.max(0.28, 1 - gb.attached.length * 0.32);
-        gb.vy += 240 * drag * dt;
-        gb.vy = Math.min(gb.vy, 190 * drag);
-        gb.y += gb.vy * dt;
-        if (gb.y >= gb.floorY) {
-          gb.y = gb.floorY;
-          if (gb.vy > 45) {
-            spawnBurst(gb.x, gb.floorY + gb.size / 2, "#c3fae8", 6, 70);
-            gb.wiggle = 0.25;
-          }
-          gb.vy = 0;
-        }
-      }
+    // Update ground boxes with real gravity, buoyant lift force, stacking & landing bounce
+    // Process bottom-to-top so stacked boxes settle accurately on each other
+    const sortedBoxes = [...groundBoxes].sort((a, b) => b.y - a.y);
+    for (const gb of sortedBoxes) {
+      stepEntityPhysics(gb, dt);
     }
 
     // Update released balloons floating skyward
@@ -2045,7 +2188,16 @@
     }
     for (const gb of groundBoxes) {
       const wig = gb.wiggle > 0 ? Math.sin(elapsed * 32) * gb.wiggle * 0.14 : 0;
+      const sq = gb.squash || 0;
+      ctx.save();
+      if (sq > 0.005) {
+        const pivotY = gb.y + gb.size / 2;
+        ctx.translate(gb.x, pivotY);
+        ctx.scale(1 + sq * 0.42, 1 - sq * 0.32);
+        ctx.translate(-gb.x, -pivotY);
+      }
       drawBoxSprite(gb.x, gb.y, gb.size, gb.pal, gb.style, gb.angle + wig, false, 0);
+      ctx.restore();
     }
 
     // 7. Best altitude dashed record line
@@ -2934,10 +3086,17 @@
   }
 
   function drawObjectSprite(o) {
-    const oy = o.y + Math.sin(o.bob) * 5;
+    const bobAmp = o.physicsState === "grounded" ? 0 : (o.physicsState === "floating" ? 5 : 2.5);
+    const oy = o.y + Math.sin(o.bob) * bobAmp;
     const r = o.r;
+    const sq = o.squash || 0;
     ctx.save();
     ctx.translate(o.x, oy);
+    if (sq > 0.005) {
+      ctx.translate(0, r);
+      ctx.scale(1 + sq * 0.4, 1 - sq * 0.3);
+      ctx.translate(0, -r);
+    }
 
     // Subtle soft glow
     ctx.fillStyle = "rgba(255, 255, 255, 0.2)";
@@ -3125,20 +3284,39 @@
         }
       }
 
-      // Compact count badge below hovered, selected, or ballooned objects
-      if (isSelected || isHovered || (ent.attached && ent.attached.length > 0)) {
-        const badgeY = ent.entityType === "box" ? ent.y + ent.size / 2 + 16 : ent.y + ent.r + 18;
+      // Compact live physics badge & force direction indicator below hovered, selected, or active objects
+      if (isSelected || isHovered || (ent.attached && ent.attached.length > 0) || ent.physicsState === "falling") {
+        const halfH = getEntityHalfHeight(ent);
+        const badgeY = ent.y + halfH + 16;
         const count = ent.attached ? ent.attached.length : 0;
-        const lifting = count >= ent.weight;
-        const text = lifting ? `${count}/${ent.weight} ↑` : `${count}/${ent.weight}`;
+        const forces = getEntityForces(ent);
+        const pct = Math.round((forces.liftForce / forces.gravityForce) * 100);
+        const lifting = ent.physicsState === "lifting";
+        const falling = ent.physicsState === "falling";
+
+        let text = `${count}/${ent.weight}`;
+        let bg = "rgba(27, 40, 56, 0.82)";
+        let fg = "#ffe066";
+        if (lifting) {
+          text = `↑ ${pct}% LIFT`;
+          bg = "rgba(24, 169, 153, 0.92)";
+          fg = "#ffffff";
+        } else if (falling) {
+          text = count > 0 ? `↓ ${pct}%` : "↓ FALLING";
+          bg = "rgba(229, 80, 57, 0.9)";
+          fg = "#ffffff";
+        } else if (count > 0) {
+          text = `${count}🎈 ${pct}%`;
+        }
+
         ctx.save();
         ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
         const tw = ctx.measureText(text).width + 14;
-        ctx.fillStyle = lifting ? "rgba(24, 169, 153, 0.92)" : "rgba(27, 40, 56, 0.82)";
+        ctx.fillStyle = bg;
         ctx.beginPath();
         ctx.roundRect(ent.x - tw / 2, badgeY - 12, tw, 18, 9);
         ctx.fill();
-        ctx.fillStyle = lifting ? "#ffffff" : "#ffe066";
+        ctx.fillStyle = fg;
         ctx.textAlign = "center";
         ctx.fillText(text, ent.x, badgeY + 1);
         ctx.restore();
