@@ -1495,6 +1495,75 @@
     }
   }
 
+  function resolveRectCollision(entity, rect, isMovingPlatform = false) {
+    const eb = getEntityBounds(entity);
+    const rLeft = rect.x - rect.w / 2;
+    const rRight = rect.x + rect.w / 2;
+    const rTop = rect.y - rect.h / 2;
+    const rBottom = rect.y + rect.h / 2;
+
+    const overlapX = Math.min(eb.right, rRight) - Math.max(eb.left, rLeft);
+    const overlapY = Math.min(eb.bottom, rBottom) - Math.max(eb.top, rTop);
+    if (overlapX <= 0 || overlapY <= 0) return false;
+
+    if (overlapX < overlapY) {
+      // Side collision: push entity cleanly out horizontally
+      const dir = entity.x < rect.x ? -1 : 1;
+      entity.x += dir * overlapX;
+      if (isMovingPlatform && rect.vx) {
+        entity.vx = rect.vx * 0.85 + dir * 24;
+      } else {
+        entity.vx = dir * Math.abs(entity.vx) * 0.4;
+      }
+      entity.wiggle = Math.max(entity.wiggle || 0, 0.14);
+    } else if (entity.y < rect.y) {
+      // Top surface collision: land solidly on top & ride along with moving platform
+      entity.y = rTop - eb.hh;
+      if (entity.vy > 60) {
+        const intensity = clamp(entity.vy / 420, 0.15, 0.9);
+        entity.squash = Math.max(entity.squash || 0, intensity * 0.35);
+        spawnBurst(entity.x, rTop, "#ffffff", 4, 55);
+        sfx.thud(intensity * 0.8);
+      }
+      if (entity.vy > (isMovingPlatform ? (rect.vy || 0) : 0)) {
+        entity.vy = isMovingPlatform ? (rect.vy || 0) : 0;
+      }
+      if (isMovingPlatform) {
+        entity.x += rect.dx || 0;
+      }
+      if (!getEntityForces(entity).canLift) {
+        entity.physicsState = "grounded";
+      }
+    } else {
+      // Bottom surface collision: block rising object so it cannot pass through!
+      entity.y = rBottom + eb.hh;
+      if (entity.vy < 0) {
+        entity.vy = Math.abs(entity.vy) * 0.18;
+        entity.wiggle = Math.max(entity.wiggle || 0, 0.12);
+        spawnBurst(entity.x, rBottom, "#ffe066", 3, 45);
+      }
+      // Gentle friction carry if horizontal platform slides underneath
+      if (isMovingPlatform && rect.dx) {
+        entity.x += rect.dx * 0.35;
+      }
+    }
+    return true;
+  }
+
+  function resolvePlatformAndObstacleCollisions(list) {
+    for (const ent of list) {
+      // First resolve against static stage ledges/obstacles
+      for (const obs of obstacles) {
+        resolveRectCollision(ent, obs, false);
+      }
+      // Then resolve against horizontal & vertical moving platforms
+      for (const p of platforms) {
+        resolveRectCollision(ent, p, true);
+      }
+      resolveWallAndFloorCollisions(ent);
+    }
+  }
+
   function triggerShake(magnitude, duration) {
     shakeMag = Math.max(shakeMag, magnitude);
     shakeTime = Math.max(shakeTime, duration);
@@ -2333,9 +2402,14 @@
       resolveWallAndFloorCollisions(gb);
     }
 
-    // Solid object-to-object collision resolution between all solid ground boxes & lifted objects
+    // Animate horizontal & vertical moving platforms continuously
+    updateMovingPlatforms(dt);
+
+    // Solid object-to-object & platform/obstacle collision resolution
     const solidObjects = [...groundBoxes, ...objects.filter((o) => o.hasBeenLifted || o.attached.length > 0)];
+    resolvePlatformAndObstacleCollisions(solidObjects);
     resolveObjectToObjectCollisions(solidObjects);
+    resolvePlatformAndObstacleCollisions(solidObjects);
     for (const ent of solidObjects) {
       resolveWallAndFloorCollisions(ent);
     }
