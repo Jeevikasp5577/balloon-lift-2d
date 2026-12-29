@@ -310,6 +310,15 @@
   ];
 
   function getSkyColors(alt) {
+    // Distinct warm twilight-amber sky theme for Level 2 workshop room
+    if (currentLevel === 2) {
+      return {
+        top: "rgb(42, 34, 92)",
+        mid: "rgb(142, 74, 138)",
+        bot: "rgb(255, 178, 122)",
+        nightAlpha: 0.42,
+      };
+    }
     let i = 0;
     while (i < SKY_STOPS.length - 1 && alt > SKY_STOPS[i + 1].alt) i++;
     const a = SKY_STOPS[i];
@@ -1779,6 +1788,113 @@
       spawnPartyBalloon(floorTopY - 195, { x: wallW + innerW * 0.76, sizeIdx: 1, palIdx: 2, showcase: true, driftAmp: 12 });
       spawnPartyBalloon(floorTopY - 120, { x: wallW + innerW * 0.36, sizeIdx: 0, palIdx: 1, showcase: true, driftAmp: 10 });
       spawnPartyBalloon(floorTopY - 125, { x: wallW + innerW * 0.64, sizeIdx: 2, palIdx: 3, showcase: true, driftAmp: 10 });
+    } else if (levelNum === 2) {
+      // LEVEL 2: Harder shifting stage geometry with horizontal & vertical moving platforms
+      const arenaH = Math.max(360, viewH - FLOOR_HEIGHT - 120);
+      roomTargetY = floorTopY - Math.round(arenaH * 0.8);
+
+      // Two objects with DIFFERENT weights (2kg Medium Crate & 3kg Heavy Chest)
+      const medCrate = makeGroundBox(
+        wallW + innerW * 0.25,
+        floorTopY - WEIGHT_TIERS[2].size / 2,
+        WEIGHT_TIERS[2].size,
+        BOX_PALETTES[2],
+        "crate",
+        0,
+        "Gold Crate",
+        2
+      );
+      const heavyChest = makeGroundBox(
+        wallW + innerW * 0.72,
+        floorTopY - WEIGHT_TIERS[3].size / 2,
+        WEIGHT_TIERS[3].size,
+        BOX_PALETTES[5],
+        "gift",
+        0,
+        "Heavy Chest",
+        3
+      );
+      medCrate.isTarget = true;
+      heavyChest.isTarget = true;
+      groundBoxes.push(medCrate, heavyChest);
+      roomRequiredObjects = [medCrate, heavyChest];
+      selectedEntity = heavyChest;
+
+      // Static shifting stage ledges forming tighter corridors (all inside one screen)
+      obstacles.push({
+        x: wallW + innerW * 0.14,
+        y: floorTopY - arenaH * 0.44,
+        w: Math.max(92, innerW * 0.18),
+        h: 22,
+        colorTop: "#9c36b5",
+        colorBot: "#5f2c82",
+        stripe: "rgba(255, 224, 102, 0.28)",
+      });
+      obstacles.push({
+        x: wallW + innerW * 0.86,
+        y: floorTopY - arenaH * 0.58,
+        w: Math.max(92, innerW * 0.18),
+        h: 22,
+        colorTop: "#e8590c",
+        colorBot: "#a63a00",
+        stripe: "rgba(255, 243, 191, 0.28)",
+      });
+
+      // Horizontal moving platform patrolling the mid-lower corridor
+      const hPlatW = clamp(innerW * 0.22, 104, 175);
+      platforms.push(
+        makePlatform({
+          x: cx,
+          y: floorTopY - arenaH * 0.3,
+          w: hPlatW,
+          h: 20,
+          axis: "x",
+          range: Math.max(48, innerW * 0.24),
+          speed: 1.35,
+          phase: 0,
+          color: "#22b8cf",
+          accent: "#99e9f2",
+        })
+      );
+
+      // Vertical moving platform patrolling the center-right lift shaft
+      const vPlatW = clamp(innerW * 0.14, 78, 118);
+      platforms.push(
+        makePlatform({
+          x: wallW + innerW * 0.52,
+          y: floorTopY - arenaH * 0.56,
+          w: vPlatW,
+          h: 18,
+          axis: "y",
+          range: Math.max(42, arenaH * 0.14),
+          speed: 1.55,
+          phase: 1.2,
+          color: "#ff6b6b",
+          accent: "#ffc9c9",
+        })
+      );
+
+      // Spinning pin hazard patrolling near the upper gap (pops 1 balloon & nudges object)
+      hazards.push({
+        type: "pin",
+        x: cx,
+        y: floorTopY - arenaH * 0.68,
+        originX: cx,
+        r: 17,
+        angle: 0,
+        spin: 2.2,
+        driftAmp: Math.max(40, innerW * 0.18),
+        driftSpeed: 1.15,
+        phase: 0.4,
+        cooldown: 0,
+        hit: false,
+      });
+
+      // Colourful floating spare balloons around the Level 2 workshop
+      spawnPartyBalloon(floorTopY - arenaH * 0.22, { x: wallW + innerW * 0.12, sizeIdx: 1, palIdx: 0, showcase: true, driftAmp: 8 });
+      spawnPartyBalloon(floorTopY - arenaH * 0.25, { x: wallW + innerW * 0.88, sizeIdx: 2, palIdx: 4, showcase: true, driftAmp: 8 });
+      spawnPartyBalloon(floorTopY - arenaH * 0.72, { x: wallW + innerW * 0.2,  sizeIdx: 0, palIdx: 1, showcase: true, driftAmp: 10 });
+      spawnPartyBalloon(floorTopY - arenaH * 0.74, { x: wallW + innerW * 0.8,  sizeIdx: 1, palIdx: 3, showcase: true, driftAmp: 10 });
     }
 
     initBackdrop();
