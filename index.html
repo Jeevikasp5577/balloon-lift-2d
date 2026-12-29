@@ -13,15 +13,27 @@
     <!-- Top HUD -->
     <header class="hud" id="hud" hidden>
       <div class="hud-group hud-left">
-        <div class="hud-pill" title="Current altitude">
-          <span class="hud-label">ALT</span>
-          <span class="hud-value" id="hudAlt">0m</span>
+        <div class="hud-pill" title="Current level or altitude">
+          <span class="hud-label" id="hudAltLabel">LVL</span>
+          <span class="hud-value" id="hudAlt">1</span>
         </div>
         <div class="hud-pill" title="Score">
           <span class="hud-label">SCORE</span>
           <span class="hud-value" id="hudScore">0</span>
         </div>
-        <div class="hud-pill hud-best" title="Best altitude">
+        <div class="hud-pill hud-timer" id="hudTimerPill" title="Time remaining" hidden>
+          <span class="hud-label">TIME</span>
+          <span class="hud-value" id="hudTimer">01:15</span>
+        </div>
+        <div class="hud-pill hud-balloons" id="hudBalloonPill" title="Remaining balloons">
+          <span class="hud-label">BALLOONS</span>
+          <span class="hud-value" id="hudBalloons">🎈 6</span>
+        </div>
+        <div class="hud-pill hud-height" id="hudHeightPill" title="Selected object height">
+          <span class="hud-label">HEIGHT</span>
+          <span class="hud-value" id="hudHeight">0.0m</span>
+        </div>
+        <div class="hud-pill hud-best" id="hudBestPill" title="Best altitude">
           <span class="hud-label">BEST</span>
           <span class="hud-value" id="hudBest">0m</span>
         </div>
@@ -29,10 +41,12 @@
 
       <div class="hud-group hud-center">
         <div class="level-switcher" id="levelSwitcher" aria-label="Choose level">
-          <button class="lvl-pill active" id="btnLvl1" type="button">Level 1</button>
-          <button class="lvl-pill" id="btnLvl2" type="button">Level 2</button>
-          <button class="lvl-pill" id="btnFreePlay" type="button">Free Play</button>
+          <button class="lvl-pill active" id="btnLvl1" type="button">L1</button>
+          <button class="lvl-pill" id="btnLvl2" type="button">L2</button>
+          <button class="lvl-pill" id="btnLvl3" type="button">L3</button>
+          <button class="lvl-pill" id="btnFreePlay" type="button">Free</button>
         </div>
+        <div class="object-progress-row" id="objectProgressRow" aria-label="Object target progress" hidden></div>
         <div class="target-meter" id="targetMeter" hidden>
           <span class="target-label" id="targetLabel">TARGET 0/1</span>
           <div class="target-track">
@@ -124,9 +138,10 @@
         </div>
 
         <button class="primary-btn" id="startBtn" type="button">Start Level 1 (Easy Room)</button>
-        <div class="start-sub-btns">
-          <button class="secondary-btn" id="startLvl2Btn" type="button">Play Level 2</button>
-          <button class="secondary-btn" id="startFreeBtn" type="button">Sky Free Play</button>
+        <div class="start-sub-btns three-col">
+          <button class="secondary-btn" id="startLvl2Btn" type="button">Level 2</button>
+          <button class="secondary-btn" id="startLvl3Btn" type="button">Level 3</button>
+          <button class="secondary-btn" id="startFreeBtn" type="button">Free Play</button>
         </div>
         <p class="record-line" id="startBestLine">Best Altitude: <strong>0m</strong></p>
       </div>
@@ -164,6 +179,29 @@
           <button class="primary-btn" id="nextLevelBtn" type="button">Level 2 →</button>
           <button class="secondary-btn" id="replayLevelBtn" type="button">Replay Level</button>
           <button class="secondary-btn" id="victoryFreeBtn" type="button">Sky Free Play</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Time's Up Overlay -->
+    <section class="overlay" id="timeUpOverlay" hidden>
+      <div class="card compact-card timeup-card">
+        <div class="badge-tag warn" id="timeUpBadge">TIME'S UP!</div>
+        <h2 class="overlay-title" id="timeUpTitle">Out of Time!</h2>
+        <p class="subtitle" id="timeUpSubtitle">The countdown hit zero before all objects reached their targets.</p>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">PLACED</span>
+            <span class="stat-value" id="timeUpPlaced">0/2</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">SCORE</span>
+            <span class="stat-value accent" id="timeUpScore">0</span>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="primary-btn" id="timeUpRetryBtn" type="button">Try Again</button>
+          <button class="secondary-btn" id="timeUpMenuBtn" type="button">Back to Level 1</button>
         </div>
       </div>
     </section>
