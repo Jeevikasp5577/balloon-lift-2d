@@ -332,7 +332,11 @@
   let coins = [];
   let fuels = [];
   let updrafts = [];
-  let hazards = []; // crows, pins, storms
+  let partyBalloons = []; // colourful sky balloons (small / medium / large)
+  let boxes = [];         // colourful parachute supply boxes in the sky
+  let groundBoxes = [];   // colourful stacked crates on the meadow floor
+  let objects = [];       // colourful stars, gems & striped orbs (different sizes)
+  let hazards = [];       // crows, pins, storms
   let particles = [];
   let popups = [];
   let windStreaks = [];
@@ -341,7 +345,42 @@
   let highestFuelY = -220;
   let highestHazardY = -420;
   let highestUpdraftY = -480;
+  let highestPartyBalloonY = -240;
+  let highestBoxY = -280;
+  let highestObjectY = -220;
   let highestCloudY = 0;
+
+  // Vibrant sprite palettes
+  const BALLOON_PALETTES = [
+    { main: "#ff4d94", light: "#ff99c8", dark: "#b5175c" }, // Magenta
+    { main: "#ffd166", light: "#fff3b0", dark: "#d99200" }, // Sunny Yellow
+    { main: "#00bbf9", light: "#90e0ef", dark: "#0077b6" }, // Sky Cyan
+    { main: "#06d6a0", light: "#80ed99", dark: "#0b8763" }, // Mint Lime
+    { main: "#9b5de5", light: "#d0bfff", dark: "#5f2ca6" }, // Lavender Violet
+    { main: "#ff7b54", light: "#ffc4a8", dark: "#cc4420" }, // Tangerine
+  ];
+
+  const BOX_PALETTES = [
+    { body: "#ff6b6b", trim: "#ffe066", dark: "#c92a2a", ribbon: "#ffffff" }, // Coral Gift
+    { body: "#4dabf7", trim: "#a5d8ff", dark: "#1971c2", ribbon: "#ffd43b" }, // Blue Crate
+    { body: "#ffd43b", trim: "#fff3bf", dark: "#e67700", ribbon: "#f03e3e" }, // Gold Box
+    { body: "#51cf66", trim: "#b2f2bb", dark: "#2b8a3e", ribbon: "#ffffff" }, // Green Supply
+    { body: "#cc5de8", trim: "#eebefa", dark: "#862e9c", ribbon: "#ffe066" }, // Purple Pack
+    { body: "#ff922b", trim: "#ffd8a8", dark: "#d9480f", ribbon: "#fff5f5" }, // Amber Crate
+  ];
+
+  const GEM_PALETTES = [
+    { main: "#ff4d6d", light: "#ffb3c1", dark: "#a4133c" }, // Ruby
+    { main: "#2ec4b6", light: "#cbf3f0", dark: "#0f766e" }, // Emerald
+    { main: "#4361ee", light: "#a0c4ff", dark: "#223399" }, // Sapphire
+    { main: "#f72585", light: "#ffafcc", dark: "#9e1053" }, // Pink Crystal
+  ];
+
+  const SIZE_SPECS = [
+    { label: "small",  balloonR: 15, boxSize: 28, objR: 12, pts: 15 },
+    { label: "medium", balloonR: 22, boxSize: 40, objR: 17, pts: 25 },
+    { label: "large",  balloonR: 30, boxSize: 54, objR: 23, pts: 40 },
+  ];
 
   // Input state
   const keys = {
@@ -524,6 +563,141 @@
     highestHazardY = worldY;
   }
 
+  function spawnPartyBalloon(worldY, opts = {}) {
+    const wallW = getWallWidth();
+    const spec = SIZE_SPECS[opts.sizeIdx !== undefined ? opts.sizeIdx : Math.floor(Math.random() * 3)];
+    const pal = BALLOON_PALETTES[opts.palIdx !== undefined ? opts.palIdx : Math.floor(Math.random() * BALLOON_PALETTES.length)];
+    const margin = wallW + spec.balloonR + 18;
+    const x = opts.x !== undefined ? opts.x : margin + Math.random() * Math.max(40, viewW - margin * 2);
+    partyBalloons.push({
+      x: clamp(x, margin, viewW - margin),
+      y: worldY,
+      r: spec.balloonR,
+      sizeLabel: spec.label,
+      pts: spec.pts,
+      pal,
+      bob: Math.random() * Math.PI * 2,
+      driftAmp: opts.driftAmp !== undefined ? opts.driftAmp : (10 + Math.random() * 20),
+      originX: clamp(x, margin, viewW - margin),
+      driftSpeed: 0.7 + Math.random() * 0.7,
+      popped: false,
+      showcase: Boolean(opts.showcase),
+    });
+    if (!opts.showcase) highestPartyBalloonY = Math.min(highestPartyBalloonY, worldY);
+  }
+
+  function spawnSkyBox(worldY, opts = {}) {
+    const wallW = getWallWidth();
+    const spec = SIZE_SPECS[opts.sizeIdx !== undefined ? opts.sizeIdx : Math.floor(Math.random() * 3)];
+    const pal = BOX_PALETTES[opts.palIdx !== undefined ? opts.palIdx : Math.floor(Math.random() * BOX_PALETTES.length)];
+    const margin = wallW + spec.boxSize * 0.5 + 18;
+    const x = opts.x !== undefined ? opts.x : margin + Math.random() * Math.max(40, viewW - margin * 2);
+    boxes.push({
+      x: clamp(x, margin, viewW - margin),
+      y: worldY,
+      size: spec.boxSize,
+      sizeLabel: spec.label,
+      pts: spec.pts * 2,
+      pal,
+      style: opts.style || (Math.random() < 0.5 ? "crate" : "gift"),
+      sway: Math.random() * Math.PI * 2,
+      hasParachute: opts.hasParachute !== undefined ? opts.hasParachute : true,
+      collected: false,
+      showcase: Boolean(opts.showcase),
+    });
+    if (!opts.showcase) highestBoxY = Math.min(highestBoxY, worldY);
+  }
+
+  function spawnObjectSprite(worldY, opts = {}) {
+    const wallW = getWallWidth();
+    const kinds = ["star", "gem", "orb"];
+    const kind = opts.kind || kinds[Math.floor(Math.random() * kinds.length)];
+    const spec = SIZE_SPECS[opts.sizeIdx !== undefined ? opts.sizeIdx : Math.floor(Math.random() * 3)];
+    const margin = wallW + spec.objR + 18;
+    const x = opts.x !== undefined ? opts.x : margin + Math.random() * Math.max(40, viewW - margin * 2);
+    objects.push({
+      kind,
+      x: clamp(x, margin, viewW - margin),
+      y: worldY,
+      r: spec.objR,
+      sizeLabel: spec.label,
+      pts: spec.pts + 5,
+      pal: GEM_PALETTES[opts.palIdx !== undefined ? opts.palIdx : Math.floor(Math.random() * GEM_PALETTES.length)],
+      spin: (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 1.1),
+      angle: Math.random() * Math.PI * 2,
+      bob: Math.random() * Math.PI * 2,
+      collected: false,
+      showcase: Boolean(opts.showcase),
+    });
+    if (!opts.showcase) highestObjectY = Math.min(highestObjectY, worldY);
+  }
+
+  function buildShowcaseSprites() {
+    groundBoxes = [];
+    const wallW = getWallWidth();
+    const floorTopY = -18;
+    const leftEdge = wallW + 18;
+    const rightEdge = viewW - wallW - 18;
+    const padHalf = 74;
+    const center = viewW / 2;
+
+    // Colourful ground boxes (small, medium, large) stacked neatly on left side of launch pad
+    if (center - padHalf - leftEdge > 60) {
+      const lx1 = leftEdge + 26;
+      groundBoxes.push({ x: lx1, y: floorTopY - 27, size: 54, pal: BOX_PALETTES[1], style: "crate", angle: 0 });
+      groundBoxes.push({ x: lx1 + 2, y: floorTopY - 54 - 14, size: 28, pal: BOX_PALETTES[0], style: "gift", angle: -0.05 });
+      if (center - padHalf - leftEdge > 125) {
+        groundBoxes.push({ x: lx1 + 52, y: floorTopY - 20, size: 40, pal: BOX_PALETTES[2], style: "crate", angle: 0 });
+      }
+      if (center - padHalf - leftEdge > 180) {
+        groundBoxes.push({ x: lx1 + 94, y: floorTopY - 14, size: 28, pal: BOX_PALETTES[4], style: "gift", angle: 0.04 });
+      }
+    }
+
+    // Colourful ground boxes (small, medium, large) stacked neatly on right side of launch pad
+    if (rightEdge - (center + padHalf) > 60) {
+      const rx1 = rightEdge - 28;
+      groundBoxes.push({ x: rx1, y: floorTopY - 27, size: 54, pal: BOX_PALETTES[3], style: "gift", angle: 0 });
+      groundBoxes.push({ x: rx1 - 4, y: floorTopY - 54 - 20, size: 40, pal: BOX_PALETTES[5], style: "crate", angle: 0.04 });
+      if (rightEdge - (center + padHalf) > 125) {
+        groundBoxes.push({ x: rx1 - 52, y: floorTopY - 14, size: 28, pal: BOX_PALETTES[0], style: "gift", angle: 0 });
+      }
+      if (rightEdge - (center + padHalf) > 180) {
+        groundBoxes.push({ x: rx1 - 92, y: floorTopY - 20, size: 40, pal: BOX_PALETTES[1], style: "crate", angle: -0.03 });
+      }
+    }
+
+    // Clearly visible colourful Balloons, Parachute Boxes & Objects inside the opening canvas frame
+    const leftCol = Math.max(wallW + 52, viewW * 0.14);
+    const leftInner = Math.max(wallW + 100, viewW * 0.24);
+    const rightCol = Math.min(viewW - wallW - 52, viewW * 0.86);
+    const rightInner = Math.min(viewW - wallW - 100, viewW * 0.76);
+    const baseSky = -viewH + 170;
+    const midSky = -viewH * 0.56;
+    const lowSky = -Math.max(185, viewH * 0.26);
+
+    // Balloons (small, medium, large)
+    spawnPartyBalloon(lowSky - 20,  { x: leftCol,    sizeIdx: 2, palIdx: 0, showcase: true }); // Large magenta
+    spawnPartyBalloon(midSky - 30,  { x: leftCol + 14, sizeIdx: 1, palIdx: 2, showcase: true }); // Medium cyan
+    spawnPartyBalloon(baseSky + 40, { x: leftInner,  sizeIdx: 0, palIdx: 1, showcase: true }); // Small yellow
+    spawnPartyBalloon(lowSky - 10,  { x: rightCol,   sizeIdx: 2, palIdx: 4, showcase: true }); // Large violet
+    spawnPartyBalloon(midSky + 10,  { x: rightCol - 12, sizeIdx: 1, palIdx: 3, showcase: true }); // Medium mint
+    spawnPartyBalloon(baseSky + 45, { x: rightInner, sizeIdx: 0, palIdx: 5, showcase: true }); // Small tangerine
+
+    // Floating parachute supply boxes (small, medium, large)
+    spawnSkyBox(midSky + 80,  { x: leftInner + 10,  sizeIdx: 0, palIdx: 2, style: "gift",  showcase: true });
+    spawnSkyBox(baseSky + 120,{ x: leftCol + 22,    sizeIdx: 1, palIdx: 0, style: "crate", showcase: true });
+    spawnSkyBox(baseSky + 125,{ x: rightCol - 24,   sizeIdx: 2, palIdx: 1, style: "gift",  showcase: true });
+
+    // Colourful object sprites (stars, gems, striped orbs — small, medium, large)
+    spawnObjectSprite(lowSky + 55,  { x: leftInner,      kind: "star", sizeIdx: 2, palIdx: 0, showcase: true });
+    spawnObjectSprite(midSky - 65,  { x: leftCol + 6,    kind: "gem",  sizeIdx: 1, palIdx: 1, showcase: true });
+    spawnObjectSprite(lowSky - 85,  { x: leftInner - 18, kind: "orb",  sizeIdx: 0, palIdx: 2, showcase: true });
+    spawnObjectSprite(lowSky + 50,  { x: rightInner,     kind: "gem",  sizeIdx: 2, palIdx: 0, showcase: true });
+    spawnObjectSprite(midSky - 70,  { x: rightCol - 6,   kind: "star", sizeIdx: 1, palIdx: 2, showcase: true });
+    spawnObjectSprite(lowSky - 80,  { x: rightInner + 18,kind: "orb",  sizeIdx: 0, palIdx: 3, showcase: true });
+  }
+
   function populateAhead() {
     const targetTop = cameraY - 520;
 
@@ -546,6 +720,21 @@
     while (highestUpdraftY > targetTop) {
       const gap = 520 + Math.random() * 280;
       spawnUpdraft(highestUpdraftY - gap);
+    }
+
+    while (highestPartyBalloonY > targetTop) {
+      const gap = 260 + Math.random() * 190;
+      spawnPartyBalloon(highestPartyBalloonY - gap);
+    }
+
+    while (highestBoxY > targetTop) {
+      const gap = 360 + Math.random() * 240;
+      spawnSkyBox(highestBoxY - gap);
+    }
+
+    while (highestObjectY > targetTop) {
+      const gap = 210 + Math.random() * 170;
+      spawnObjectSprite(highestObjectY - gap);
     }
 
     while (highestHazardY > targetTop) {
@@ -620,6 +809,10 @@
     coins = [];
     fuels = [];
     updrafts = [];
+    partyBalloons = [];
+    boxes = [];
+    groundBoxes = [];
+    objects = [];
     hazards = [];
     particles = [];
     popups = [];
@@ -627,9 +820,13 @@
     highestCoinY = -220;
     highestFuelY = -360;
     highestUpdraftY = -520;
+    highestPartyBalloonY = -viewH - 40;
+    highestBoxY = -viewH - 120;
+    highestObjectY = -viewH - 60;
     highestHazardY = -430;
 
     initBackdrop();
+    buildShowcaseSprites();
     populateAhead();
     updateHUD();
     updateStartBest();
@@ -906,12 +1103,14 @@
         );
       }
       cameraY = -viewH + 64;
+      animateSprites(dt);
       updateClouds(dt);
       updateParticles(dt);
       return;
     }
 
     if (mode !== MODE.PLAYING) {
+      animateSprites(dt);
       updateClouds(dt);
       updateParticles(dt);
       return;
@@ -1202,9 +1401,83 @@
       }
     }
 
+    // Update colourful party balloons (collect/pop for bonus score)
+    for (let i = partyBalloons.length - 1; i >= 0; i--) {
+      const b = partyBalloons[i];
+      b.bob += dt * 2.2;
+      const bx = b.originX + Math.sin(b.bob * b.driftSpeed) * b.driftAmp;
+      const by = b.y + Math.cos(b.bob * 1.15) * 6;
+      b.x = bx;
+      if (!b.popped && Math.hypot(balloon.x - bx, balloon.y - by) < balloon.radius + b.r) {
+        b.popped = true;
+        score += b.pts;
+        sfx.coin(Math.min(5, combo + 1));
+        spawnBurst(bx, by, b.pal.main, 12, 165);
+        spawnBurst(bx, by, b.pal.light, 6, 110);
+        addPopup(bx, by - 12, `POP! +${b.pts}`, b.pal.light, 16);
+      }
+      if (b.popped || b.y > cameraY + viewH + 160) {
+        partyBalloons.splice(i, 1);
+      }
+    }
+
+    // Update colourful parachute supply boxes
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const bx = boxes[i];
+      bx.sway += dt * 2.1;
+      const drawY = bx.y + Math.sin(bx.sway) * 6;
+      if (!bx.collected && Math.hypot(balloon.x - bx.x, balloon.y - drawY) < balloon.radius + bx.size * 0.56) {
+        bx.collected = true;
+        score += bx.pts;
+        balloon.fuel = Math.min(MAX_FUEL, balloon.fuel + 12);
+        sfx.fuel();
+        spawnBurst(bx.x, drawY, bx.pal.body, 12, 175);
+        spawnBurst(bx.x, drawY, bx.pal.trim, 8, 125);
+        addPopup(bx.x, drawY - 16, `+${bx.pts} BOX!`, "#ffe066", 17);
+      }
+      if (bx.collected || bx.y > cameraY + viewH + 180) {
+        boxes.splice(i, 1);
+      }
+    }
+
+    // Update colourful object sprites (stars, gems, orbs)
+    for (let i = objects.length - 1; i >= 0; i--) {
+      const o = objects[i];
+      o.bob += dt * 2.9;
+      o.angle += o.spin * dt;
+      const oy = o.y + Math.sin(o.bob) * 5;
+      if (!o.collected && Math.hypot(balloon.x - o.x, balloon.y - oy) < balloon.radius + o.r + 6) {
+        o.collected = true;
+        combo += 1;
+        comboTimer = 3.2;
+        score += o.pts;
+        sfx.coin(combo);
+        const burstCol = o.kind === "star" ? "#ffd43b" : o.pal.main;
+        spawnBurst(o.x, oy, burstCol, 12, 160);
+        addPopup(o.x, oy - 12, `+${o.pts}`, "#ffffff", 16);
+      }
+      if (o.collected || o.y > cameraY + viewH + 150) {
+        objects.splice(i, 1);
+      }
+    }
+
     // Update particles & floating popups
     updateParticles(dt);
     updateHUD();
+  }
+
+  function animateSprites(dt) {
+    for (const b of partyBalloons) {
+      b.bob += dt * 2.0;
+      b.x = b.originX + Math.sin(b.bob * b.driftSpeed) * b.driftAmp;
+    }
+    for (const bx of boxes) {
+      bx.sway += dt * 1.9;
+    }
+    for (const o of objects) {
+      o.bob += dt * 2.7;
+      o.angle += o.spin * dt;
+    }
   }
 
   function updateClouds(dt) {
@@ -1320,9 +1593,12 @@
       drawCloud(c);
     }
 
-    // 6. Colourful hills, meadow floor & launch pad
+    // 6. Colourful hills, meadow floor, launch pad & ground boxes
     if (cameraY + viewH > -180) {
       drawGround();
+      for (const gb of groundBoxes) {
+        drawBoxSprite(gb.x, gb.y, gb.size, gb.pal, gb.style, gb.angle, false, 0);
+      }
     }
 
     // 7. Best altitude dashed record line
@@ -1336,6 +1612,23 @@
     // 8. Thermal updraft rings
     for (const u of updrafts) {
       drawUpdraft(u);
+    }
+
+    // 8b. Colourful floating party balloons (small, medium, large)
+    for (const b of partyBalloons) {
+      drawPartyBalloon(b);
+    }
+
+    // 8c. Colourful parachute supply boxes (small, medium, large)
+    for (const bx of boxes) {
+      const by = bx.y + Math.sin(bx.sway) * 6;
+      const tilt = Math.sin(bx.sway * 0.8) * 0.09;
+      drawBoxSprite(bx.x, by, bx.size, bx.pal, bx.style, tilt, bx.hasParachute, bx.sway);
+    }
+
+    // 8d. Colourful object sprites (stars, crystal gems, striped orbs)
+    for (const o of objects) {
+      drawObjectSprite(o);
     }
 
     // 9. Coins
@@ -2004,6 +2297,263 @@
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.arc(0, -4, 40, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawPartyBalloon(b) {
+    const by = b.y + Math.cos(b.bob * 1.15) * 6;
+    const sway = Math.sin(b.bob * 1.3) * 0.08;
+    const r = b.r;
+    ctx.save();
+    ctx.translate(b.x, by);
+    ctx.rotate(sway);
+
+    // Curly string below balloon
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, r * 1.18);
+    ctx.bezierCurveTo(-r * 0.45, r * 1.7, r * 0.45, r * 2.15, Math.sin(b.bob * 2) * r * 0.35, r * 2.65);
+    ctx.stroke();
+
+    // Soft outer halo
+    ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r + 4, r * 1.15 + 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Knot
+    ctx.fillStyle = b.pal.dark;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.18, r * 1.05);
+    ctx.lineTo(r * 0.18, r * 1.05);
+    ctx.lineTo(r * 0.24, r * 1.24);
+    ctx.lineTo(-r * 0.24, r * 1.24);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glossy balloon body
+    const g = ctx.createRadialGradient(-r * 0.32, -r * 0.34, r * 0.12, 0, 0, r * 1.28);
+    g.addColorStop(0, b.pal.light);
+    g.addColorStop(0.55, b.pal.main);
+    g.addColorStop(1, b.pal.dark);
+    ctx.fillStyle = g;
+    ctx.strokeStyle = "rgba(27, 40, 56, 0.25)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r, r * 1.14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Specular shine
+    ctx.fillStyle = "rgba(255, 255, 255, 0.58)";
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.34, -r * 0.38, r * 0.2, r * 0.36, 0.42, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawBoxSprite(x, y, size, pal, style, angle, hasParachute, phase) {
+    const half = size / 2;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle || 0);
+
+    // Optional colourful striped parachute
+    if (hasParachute) {
+      const chW = size * 0.92;
+      const chY = -half - size * 0.62;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-half * 0.72, -half);
+      ctx.lineTo(-chW * 0.85, chY + 4);
+      ctx.moveTo(half * 0.72, -half);
+      ctx.lineTo(chW * 0.85, chY + 4);
+      ctx.moveTo(0, -half);
+      ctx.lineTo(0, chY + 2);
+      ctx.stroke();
+
+      // Dome canopy
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, chY + 6, chW, Math.PI, 0);
+      ctx.closePath();
+      ctx.fillStyle = pal.trim;
+      ctx.fill();
+      ctx.clip();
+      ctx.fillStyle = pal.body;
+      ctx.fillRect(-chW * 0.42, chY - chW, chW * 0.84, chW + 10);
+      ctx.restore();
+
+      ctx.strokeStyle = "rgba(27, 40, 56, 0.3)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, chY + 6, chW, Math.PI, 0);
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    // Drop shadow when resting on the floor
+    if (!hasParachute) {
+      ctx.fillStyle = "rgba(18, 34, 52, 0.18)";
+      ctx.beginPath();
+      ctx.roundRect(-half + 2, -half + 3, size, size, 6);
+      ctx.fill();
+    }
+
+    // Main box body
+    const g = ctx.createLinearGradient(-half, -half, half, half);
+    g.addColorStop(0, pal.trim);
+    g.addColorStop(0.28, pal.body);
+    g.addColorStop(1, pal.dark);
+    ctx.fillStyle = g;
+    ctx.strokeStyle = "rgba(27, 40, 56, 0.48)";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-half, -half, size, size, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    if (style === "gift") {
+      // Crossed gift ribbons
+      const ribW = Math.max(5, size * 0.18);
+      ctx.fillStyle = pal.ribbon;
+      ctx.fillRect(-ribW / 2, -half + 1, ribW, size - 2);
+      ctx.fillRect(-half + 1, -ribW / 2, size - 2, ribW);
+
+      // Cute bow on top
+      ctx.strokeStyle = pal.ribbon;
+      ctx.lineWidth = Math.max(2.5, size * 0.08);
+      ctx.beginPath();
+      ctx.ellipse(-size * 0.16, -half - 3, size * 0.15, size * 0.09, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(size * 0.16, -half - 3, size * 0.15, size * 0.09, 0.35, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // Inner wooden crate frame + diagonal brace
+      const inset = Math.max(4, size * 0.14);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-half + inset, -half + inset, size - inset * 2, size - inset * 2);
+      ctx.beginPath();
+      ctx.moveTo(-half + inset, -half + inset);
+      ctx.lineTo(half - inset, half - inset);
+      ctx.moveTo(half - inset, -half + inset);
+      ctx.lineTo(-half + inset, half - inset);
+      ctx.stroke();
+
+      // Corner rivets
+      ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+      const rv = half - inset * 0.55;
+      for (const rx of [-rv, rv]) {
+        for (const ry of [-rv, rv]) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, Math.max(1.4, size * 0.045), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Top specular lip
+    ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
+    ctx.fillRect(-half + 4, -half + 3, size - 8, Math.max(3, size * 0.1));
+
+    ctx.restore();
+  }
+
+  function drawObjectSprite(o) {
+    const oy = o.y + Math.sin(o.bob) * 5;
+    const r = o.r;
+    ctx.save();
+    ctx.translate(o.x, oy);
+
+    // Subtle soft glow
+    ctx.fillStyle = "rgba(255, 255, 255, 0.2)";
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (o.kind === "star") {
+      ctx.rotate(o.angle * 0.5);
+      ctx.fillStyle = "#ffd43b";
+      ctx.strokeStyle = "#d97706";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rad = i % 2 === 0 ? r * 1.15 : r * 0.52;
+        const a = (Math.PI / 5) * i - Math.PI / 2;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#fff9db";
+      ctx.beginPath();
+      ctx.arc(-r * 0.2, -r * 0.22, r * 0.26, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (o.kind === "gem") {
+      ctx.rotate(Math.sin(o.bob * 0.9) * 0.12);
+      const g = ctx.createLinearGradient(-r, -r, r, r);
+      g.addColorStop(0, o.pal.light);
+      g.addColorStop(0.5, o.pal.main);
+      g.addColorStop(1, o.pal.dark);
+      ctx.fillStyle = g;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.15);
+      ctx.lineTo(r * 0.95, 0);
+      ctx.lineTo(0, r * 1.15);
+      ctx.lineTo(-r * 0.95, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner facet highlight
+      ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.72);
+      ctx.lineTo(r * 0.45, -r * 0.05);
+      ctx.lineTo(0, r * 0.18);
+      ctx.lineTo(-r * 0.45, -r * 0.05);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Colourful striped beach / toy orb
+      ctx.rotate(o.angle * 0.7);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.clip();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+
+      const stripeColors = [o.pal.main, "#ffd43b", "#00bbf9"];
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = stripeColors[i];
+        ctx.beginPath();
+        ctx.ellipse((i - 1) * r * 0.65, 0, r * 0.42, r * 1.25, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, -r * 0.32, r * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = "rgba(27, 40, 56, 0.36)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.stroke();
     }
 

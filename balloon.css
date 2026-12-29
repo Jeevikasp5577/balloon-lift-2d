@@ -298,9 +298,9 @@ body {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(15, 32, 54, 0.24);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(15, 32, 54, 0.14);
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
 }
 
 .overlay[hidden],
