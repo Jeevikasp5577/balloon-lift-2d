@@ -5,6 +5,11 @@
   const PIXELS_PER_METER = 18;
   const MAX_HEARTS = 3;
   const MAX_FUEL = 100;
+  const FLOOR_HEIGHT = 48;
+
+  function getWallWidth() {
+    return viewW < 640 ? 14 : 24;
+  }
 
   // DOM references
   const stage = document.getElementById("stage");
@@ -221,7 +226,12 @@
     canvas.style.height = `${viewH}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (balloon && balloon.radius) {
-      balloon.x = clamp(balloon.x || viewW / 2, balloon.radius + 10, viewW - balloon.radius - 10);
+      const wallW = getWallWidth();
+      balloon.x = clamp(
+        balloon.x || viewW / 2,
+        wallW + balloon.radius + 2,
+        viewW - wallW - balloon.radius - 2
+      );
     }
   }
 
@@ -245,10 +255,10 @@
 
   // Sky palettes keyed by altitude (meters)
   const SKY_STOPS = [
-    { alt: 0,   top: [72, 152, 245], mid: [148, 206, 255], bot: [232, 246, 255] }, // Sunny meadow
-    { alt: 140, top: [44, 114, 214], mid: [108, 179, 242], bot: [204, 232, 252] }, // High azure
-    { alt: 300, top: [78, 86, 172],  mid: [202, 128, 168], bot: [255, 198, 146] }, // Golden dusk
-    { alt: 480, top: [28, 42, 92],   mid: [66, 78, 142],   bot: [152, 122, 168] }, // Twilight
+    { alt: 0,   top: [44, 146, 255], mid: [108, 208, 255], bot: [255, 240, 198] }, // Vibrant sunny horizon
+    { alt: 140, top: [36, 108, 224], mid: [96, 182, 248],  bot: [198, 238, 255] }, // High azure
+    { alt: 300, top: [88, 76, 184],  mid: [224, 118, 174], bot: [255, 204, 132] }, // Golden dusk
+    { alt: 480, top: [32, 40, 104],  mid: [78, 78, 158],   bot: [176, 128, 178] }, // Twilight
     { alt: 680, top: [11, 18, 42],   mid: [22, 36, 78],    bot: [46, 68, 118] },   // Stratosphere
   ];
 
@@ -400,8 +410,9 @@
     const patterns = ["line", "arc", "zig"];
     const pat = patterns[Math.floor(Math.random() * patterns.length)];
     const count = 3 + Math.floor(Math.random() * 3);
-    const margin = Math.max(64, viewW * 0.12);
-    const centerX = margin + Math.random() * Math.max(80, viewW - margin * 2);
+    const wallW = getWallWidth();
+    const margin = Math.max(wallW + 46, viewW * 0.14);
+    const centerX = margin + Math.random() * Math.max(60, viewW - margin * 2);
     const arcDir = Math.random() < 0.5 ? 1 : -1;
 
     for (let i = 0; i < count; i++) {
@@ -412,7 +423,7 @@
       } else if (pat === "zig") {
         cx += (i % 2 === 0 ? -1 : 1) * 38;
       }
-      cx = clamp(cx, 44, viewW - 44);
+      cx = clamp(cx, wallW + 26, viewW - wallW - 26);
       coins.push({
         x: cx,
         y: cy,
@@ -425,8 +436,9 @@
   }
 
   function spawnFuel(worldY) {
-    const margin = Math.max(60, viewW * 0.12);
-    const x = margin + Math.random() * Math.max(80, viewW - margin * 2);
+    const wallW = getWallWidth();
+    const margin = Math.max(wallW + 40, viewW * 0.12);
+    const x = margin + Math.random() * Math.max(60, viewW - margin * 2);
     fuels.push({
       x,
       y: worldY,
@@ -438,8 +450,9 @@
   }
 
   function spawnUpdraft(worldY) {
-    const margin = Math.max(90, viewW * 0.16);
-    const x = margin + Math.random() * Math.max(80, viewW - margin * 2);
+    const wallW = getWallWidth();
+    const margin = Math.max(wallW + 70, viewW * 0.16);
+    const x = margin + Math.random() * Math.max(60, viewW - margin * 2);
     updrafts.push({
       x,
       y: worldY,
@@ -463,8 +476,9 @@
       type = "pin";
     }
 
-    const margin = 68;
-    const x = margin + Math.random() * Math.max(80, viewW - margin * 2);
+    const wallW = getWallWidth();
+    const margin = Math.max(wallW + 48, 68);
+    const x = margin + Math.random() * Math.max(60, viewW - margin * 2);
 
     if (type === "pin") {
       hazards.push({
@@ -1006,15 +1020,18 @@
     balloon.x += balloon.vx * dt;
     balloon.y += balloon.vy * dt;
 
-    // Gentle side walls bounce
-    const leftBound = balloon.radius + 10;
-    const rightBound = viewW - balloon.radius - 10;
+    // Gentle side walls bounce (matched exactly to rendered arena walls)
+    const wallW = getWallWidth();
+    const leftBound = wallW + balloon.radius + 2;
+    const rightBound = viewW - wallW - balloon.radius - 2;
     if (balloon.x < leftBound) {
       balloon.x = leftBound;
-      balloon.vx = Math.abs(balloon.vx) * 0.45;
+      if (balloon.vx < -45) spawnBurst(wallW + 2, balloon.y, "#ffffff", 5, 85);
+      balloon.vx = Math.abs(balloon.vx) * 0.48;
     } else if (balloon.x > rightBound) {
       balloon.x = rightBound;
-      balloon.vx = -Math.abs(balloon.vx) * 0.45;
+      if (balloon.vx > 45) spawnBurst(viewW - wallW - 2, balloon.y, "#ffffff", 5, 85);
+      balloon.vx = -Math.abs(balloon.vx) * 0.48;
     }
 
     // Tilt smoothly with horizontal velocity
@@ -1149,8 +1166,9 @@
       if (h.type === "pin") {
         h.angle += h.spin * dt;
         if (h.driftAmp > 0) {
+          const wallW = getWallWidth();
           h.phase += h.driftSpeed * dt;
-          h.x = clamp(h.originX + Math.sin(h.phase) * h.driftAmp, 42, viewW - 42);
+          h.x = clamp(h.originX + Math.sin(h.phase) * h.driftAmp, wallW + 26, viewW - wallW - 26);
         }
         if (!h.hit && Math.hypot(balloon.x - h.x, balloon.y - h.y) < balloon.radius * 0.84 + h.r * 0.82) {
           h.hit = true;
@@ -1302,8 +1320,8 @@
       drawCloud(c);
     }
 
-    // 6. Meadow ground & launch pad
-    if (cameraY + viewH > -160) {
+    // 6. Colourful hills, meadow floor & launch pad
+    if (cameraY + viewH > -180) {
       drawGround();
     }
 
@@ -1368,6 +1386,10 @@
     ctx.globalAlpha = 1;
 
     ctx.restore();
+
+    // 15. Colourful Arena Side Walls (screen-anchored, with live altitude ruler ticks)
+    drawWalls();
+
     ctx.restore();
   }
 
@@ -1413,45 +1435,209 @@
   }
 
   function drawGround() {
-    // Distant hills
-    ctx.fillStyle = "#62b58b";
+    const wallW = getWallWidth();
+    const innerW = viewW - wallW * 2;
+
+    // Far pastel mountain range
+    ctx.fillStyle = "#79c7b6";
     ctx.beginPath();
-    ctx.moveTo(-40, 120);
-    for (let x = -40; x <= viewW + 40; x += 48) {
-      const y = -34 + Math.sin(x * 0.008) * 26 + Math.cos(x * 0.017) * 10;
+    ctx.moveTo(0, 180);
+    for (let x = 0; x <= viewW + 40; x += 56) {
+      const y = -66 + Math.sin(x * 0.0065) * 34 + Math.cos(x * 0.014) * 14;
       ctx.lineTo(x, y);
     }
-    ctx.lineTo(viewW + 40, 120);
+    ctx.lineTo(viewW + 40, 180);
     ctx.closePath();
     ctx.fill();
 
-    // Foreground meadow
-    ctx.fillStyle = "#48a06a";
-    ctx.fillRect(-40, -16, viewW + 80, 180);
+    // Rolling emerald hills
+    ctx.fillStyle = "#52b788";
+    ctx.beginPath();
+    ctx.moveTo(0, 180);
+    for (let x = 0; x <= viewW + 40; x += 42) {
+      const y = -36 + Math.sin(x * 0.009 + 1.2) * 22 + Math.cos(x * 0.02) * 8;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(viewW + 40, 180);
+    ctx.closePath();
+    ctx.fill();
 
-    // Subtle grass highlight stripe
-    ctx.fillStyle = "#6cc583";
-    ctx.fillRect(-40, -16, viewW + 80, 10);
+    // Solid floor: earthy soil base
+    const soilGrad = ctx.createLinearGradient(0, -4, 0, FLOOR_HEIGHT + 90);
+    soilGrad.addColorStop(0, "#b06c43");
+    soilGrad.addColorStop(0.45, "#8f512f");
+    soilGrad.addColorStop(1, "#5c321c");
+    ctx.fillStyle = soilGrad;
+    ctx.fillRect(0, -4, viewW, FLOOR_HEIGHT + 160);
 
-    // Wooden Launch Pad
+    // Subtle stone pebbles in soil band
+    ctx.fillStyle = "rgba(255, 224, 194, 0.16)";
+    for (let x = wallW + 20; x < viewW - wallW - 10; x += 52) {
+      ctx.beginPath();
+      ctx.ellipse(x, 18 + (x % 3) * 8, 9, 5, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Vibrant grass floor top layer
+    const grassGrad = ctx.createLinearGradient(0, -18, 0, 0);
+    grassGrad.addColorStop(0, "#80ed99");
+    grassGrad.addColorStop(0.55, "#40c057");
+    grassGrad.addColorStop(1, "#2b8a3e");
+    ctx.fillStyle = grassGrad;
+    ctx.fillRect(0, -18, viewW, 20);
+
+    // Bright top lip highlight along floor
+    ctx.fillStyle = "#c3fae8";
+    ctx.fillRect(wallW, -18, innerW, 3);
+
+    // Little colourful meadow flowers along the floor
+    const flowerPalette = ["#ff6b6b", "#ffd43b", "#ff922b", "#f783ac", "#74c0fc"];
     const padX = viewW / 2;
-    ctx.fillStyle = "#8d5b3a";
-    ctx.fillRect(padX - 58, -14, 116, 10);
-    ctx.fillStyle = "#b97b4f";
-    ctx.fillRect(padX - 62, -18, 124, 6);
+    for (let x = wallW + 26; x < viewW - wallW - 22; x += 38) {
+      if (Math.abs(x - padX) < 76) continue;
+      const color = flowerPalette[Math.abs(Math.floor(x / 38)) % flowerPalette.length];
+      ctx.fillStyle = "#2b8a3e";
+      ctx.fillRect(x - 1, -24, 2, 7);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, -25, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff9db";
+      ctx.beginPath();
+      ctx.arc(x, -25, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Wooden Launch Pad (top sits at worldY = -18, flush with balloon basket)
     ctx.fillStyle = "#6b4228";
-    ctx.fillRect(padX - 46, -8, 10, 24);
-    ctx.fillRect(padX + 36, -8, 10, 24);
+    ctx.fillRect(padX - 48, -10, 10, 26);
+    ctx.fillRect(padX + 38, -10, 10, 26);
+    ctx.fillStyle = "#9c6239";
+    ctx.fillRect(padX - 60, -15, 120, 8);
+    ctx.fillStyle = "#f4a261";
+    ctx.beginPath();
+    ctx.roundRect(padX - 64, -18, 128, 7, 3);
+    ctx.fill();
+    // Bright launch-pad center stripe
+    ctx.fillStyle = "#ffe66d";
+    ctx.fillRect(padX - 24, -18, 48, 3);
+  }
+
+  function drawWalls() {
+    const wallW = getWallWidth();
+    const stripeH = 36;
+    const scrollOffset = ((-cameraY) % (stripeH * 2) + stripeH * 2) % (stripeH * 2);
+
+    // Draw left and right colourful tower walls
+    const drawSideWall = (isLeft) => {
+      const x = isLeft ? 0 : viewW - wallW;
+
+      // Soft inner shadow cast onto the playing area
+      const shadowX = isLeft ? wallW : viewW - wallW - 14;
+      const shGrad = ctx.createLinearGradient(
+        shadowX,
+        0,
+        shadowX + 14,
+        0
+      );
+      if (isLeft) {
+        shGrad.addColorStop(0, "rgba(18, 34, 62, 0.24)");
+        shGrad.addColorStop(1, "rgba(18, 34, 62, 0)");
+      } else {
+        shGrad.addColorStop(0, "rgba(18, 34, 62, 0)");
+        shGrad.addColorStop(1, "rgba(18, 34, 62, 0.24)");
+      }
+      ctx.fillStyle = shGrad;
+      ctx.fillRect(shadowX, 0, 14, viewH);
+
+      // Wall base gradient (warm coral-indigo festival tower)
+      const wallGrad = ctx.createLinearGradient(x, 0, x + wallW, 0);
+      if (isLeft) {
+        wallGrad.addColorStop(0, "#1d3557");
+        wallGrad.addColorStop(0.55, "#457b9d");
+        wallGrad.addColorStop(1, "#a8dadc");
+      } else {
+        wallGrad.addColorStop(0, "#a8dadc");
+        wallGrad.addColorStop(0.45, "#457b9d");
+        wallGrad.addColorStop(1, "#1d3557");
+      }
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(x, 0, wallW, viewH);
+
+      // Scrolling diagonal colourful bands
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, 0, wallW, viewH);
+      ctx.clip();
+
+      const bandColors = ["#ff6b6b", "#ffd166", "#06d6a0", "#4cc9f0"];
+      const startY = -stripeH * 2 + scrollOffset;
+      let idx = Math.floor(-cameraY / (stripeH * 2)) * 2;
+      for (let y = startY; y < viewH + stripeH * 2; y += stripeH) {
+        const c = bandColors[((idx % bandColors.length) + bandColors.length) % bandColors.length];
+        ctx.fillStyle = c;
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.moveTo(x - 2, y);
+        ctx.lineTo(x + wallW + 2, y + 10);
+        ctx.lineTo(x + wallW + 2, y + 22);
+        ctx.lineTo(x - 2, y + 12);
+        ctx.closePath();
+        ctx.fill();
+        idx++;
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+
+      // Crisp inner highlight trim
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.fillRect(isLeft ? wallW - 2.5 : viewW - wallW, 0, 2.5, viewH);
+
+      // Altitude ruler ticks every 20m along inside edge
+      const meterStep = 20;
+      const firstM = Math.max(0, Math.floor((-cameraY - viewH - 82) / (PIXELS_PER_METER * meterStep)) * meterStep);
+      const lastM = Math.ceil((-cameraY + 80) / (PIXELS_PER_METER * meterStep)) * meterStep;
+
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
+      ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+      ctx.lineWidth = 2;
+      ctx.font = '800 10px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = isLeft ? "left" : "right";
+
+      for (let m = firstM; m <= lastM; m += meterStep) {
+        const worldY = -82 - m * PIXELS_PER_METER;
+        const sy = worldY - cameraY;
+        if (sy < 12 || sy > viewH - 12) continue;
+
+        ctx.beginPath();
+        if (isLeft) {
+          ctx.moveTo(wallW, sy);
+          ctx.lineTo(wallW + 9, sy);
+        } else {
+          ctx.moveTo(viewW - wallW, sy);
+          ctx.lineTo(viewW - wallW - 9, sy);
+        }
+        ctx.stroke();
+
+        if (m > 0 && viewW >= 420) {
+          ctx.fillText(`${m}m`, isLeft ? wallW + 13 : viewW - wallW - 13, sy + 3.5);
+        }
+      }
+    };
+
+    drawSideWall(true);
+    drawSideWall(false);
   }
 
   function drawRecordLine(y, recordAlt) {
+    const wallW = getWallWidth();
     ctx.save();
     ctx.setLineDash([10, 8]);
     ctx.strokeStyle = "rgba(255, 224, 102, 0.9)";
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(viewW, y);
+    ctx.moveTo(wallW, y);
+    ctx.lineTo(viewW - wallW, y);
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -1460,11 +1646,11 @@
     ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
     const tw = ctx.measureText(tag).width + 18;
     ctx.beginPath();
-    ctx.roundRect(14, y - 24, tw, 20, 10);
+    ctx.roundRect(wallW + 14, y - 24, tw, 20, 10);
     ctx.fill();
     ctx.fillStyle = "#ffe066";
     ctx.textAlign = "left";
-    ctx.fillText(tag, 23, y - 10);
+    ctx.fillText(tag, wallW + 23, y - 10);
     ctx.restore();
   }
 
