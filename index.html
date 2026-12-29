@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Balloon Lift Challenge</title>
+  <link rel="stylesheet" href="balloon.css">
+</head>
+<body>
+  <main class="stage" id="stage" aria-label="Balloon Lift Challenge">
+    <canvas id="gameCanvas" role="img" aria-label="2D Balloon Lift Challenge game canvas"></canvas>
+
+    <!-- Top HUD -->
+    <header class="hud" id="hud" hidden>
+      <div class="hud-group hud-left">
+        <div class="hud-pill" title="Current altitude">
+          <span class="hud-label">ALT</span>
+          <span class="hud-value" id="hudAlt">0m</span>
+        </div>
+        <div class="hud-pill" title="Score">
+          <span class="hud-label">SCORE</span>
+          <span class="hud-value" id="hudScore">0</span>
+        </div>
+        <div class="hud-pill hud-best" title="Best altitude">
+          <span class="hud-label">BEST</span>
+          <span class="hud-value" id="hudBest">0m</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="fuel-meter" aria-label="Fuel level">
+          <span class="fuel-icon" aria-hidden="true">🔥</span>
+          <div class="fuel-track">
+            <div class="fuel-fill" id="fuelFill"></div>
+          </div>
+          <span class="fuel-pct" id="fuelPct">100%</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hearts" id="hudHearts" aria-label="Balloon shields">
+          <span class="heart" data-index="0">♥</span>
+          <span class="heart" data-index="1">♥</span>
+          <span class="heart" data-index="2">♥</span>
+        </div>
+        <button class="icon-btn" id="muteBtn" type="button" aria-label="Toggle sound" title="Mute / Unmute">
+          <span id="muteIcon">🔊</span>
+        </button>
+        <button class="icon-btn" id="pauseBtn" type="button" aria-label="Pause game" title="Pause (P)">
+          <span id="pauseIcon">⏸</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Combo & Milestone Toast -->
+    <div class="toast-layer" aria-live="polite">
+      <div class="combo-badge" id="comboBadge" hidden>x2 COMBO</div>
+      <div class="milestone-banner" id="milestoneBanner" hidden>100m</div>
+    </div>
+
+    <!-- Wind indicator -->
+    <div class="wind-indicator" id="windIndicator" hidden>
+      <span class="wind-arrow" id="windArrow">➜</span>
+      <span class="wind-text" id="windText">CALM</span>
+    </div>
+
+    <!-- Touch controls hint (mobile only when playing) -->
+    <div class="touch-controls" id="touchControls" hidden>
+      <button class="touch-btn" id="btnLeft" type="button" aria-label="Steer left">◀</button>
+      <button class="touch-btn touch-lift" id="btnLift" type="button" aria-label="Hold to lift">▲ LIFT</button>
+      <button class="touch-btn" id="btnRight" type="button" aria-label="Steer right">▶</button>
+    </div>
+
+    <!-- Start Overlay -->
+    <section class="overlay" id="startOverlay">
+      <div class="card start-card">
+        <div class="badge-tag">SINGLE-SCREEN ARCADE</div>
+        <h1 class="game-title">Balloon Lift</h1>
+        <p class="subtitle">Ride the flame, dodge the storm, and chase the stratosphere.</p>
+
+        <div class="controls-grid">
+          <div class="ctrl-item">
+            <span class="key-cap">SPACE</span>
+            <span class="key-cap">↑</span>
+            <span class="key-cap">W</span>
+            <span class="ctrl-desc">Hold to lift</span>
+          </div>
+          <div class="ctrl-item">
+            <span class="key-cap">← →</span>
+            <span class="key-cap">A D</span>
+            <span class="ctrl-desc">Steer side to side</span>
+          </div>
+          <div class="ctrl-item">
+            <span class="key-cap">MOUSE / TOUCH</span>
+            <span class="ctrl-desc">Hold to lift &amp; glide</span>
+          </div>
+        </div>
+
+        <div class="legend-row">
+          <span class="legend-chip good">⭐ Coins</span>
+          <span class="legend-chip fuel">⛽ Fuel</span>
+          <span class="legend-chip boost">🌀 Updraft</span>
+          <span class="legend-chip danger">⚡ Storms &amp; Pins</span>
+        </div>
+
+        <button class="primary-btn" id="startBtn" type="button">Launch Balloon</button>
+        <p class="record-line" id="startBestLine">Best Altitude: <strong>0m</strong></p>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section class="overlay" id="pauseOverlay" hidden>
+      <div class="card compact-card">
+        <h2 class="overlay-title">Paused</h2>
+        <p class="subtitle">Take a breath — the wind can wait.</p>
+        <div class="btn-row">
+          <button class="primary-btn" id="resumeBtn" type="button">Resume</button>
+          <button class="secondary-btn" id="restartFromPauseBtn" type="button">Restart</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section class="overlay" id="gameOverOverlay" hidden>
+      <div class="card compact-card">
+        <div class="badge-tag warn" id="endReasonBadge">GROUNDED</div>
+        <h2 class="overlay-title" id="endTitle">Flight Complete</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">ALTITUDE</span>
+            <span class="stat-value" id="finalAlt">0m</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">SCORE</span>
+            <span class="stat-value" id="finalScore">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">BEST ALT</span>
+            <span class="stat-value accent" id="finalBestAlt">0m</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">BEST SCORE</span>
+            <span class="stat-value accent" id="finalBestScore">0</span>
+          </div>
+        </div>
+        <div class="new-record" id="newRecordBanner" hidden>NEW ALTITUDE RECORD!</div>
+        <button class="primary-btn" id="retryBtn" type="button">Fly Again</button>
+        <p class="hint-line">Press <span class="key-cap inline">SPACE</span> or <span class="key-cap inline">ENTER</span> to relaunch</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="balloon.js"></script>
+</body>
+</html>
