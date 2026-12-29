@@ -17,9 +17,18 @@
   const ctx = canvas.getContext("2d");
 
   const hud = document.getElementById("hud");
+  const hudAltLabel = document.getElementById("hudAltLabel");
   const hudAlt = document.getElementById("hudAlt");
   const hudScore = document.getElementById("hudScore");
+  const hudBestPill = document.getElementById("hudBestPill");
   const hudBest = document.getElementById("hudBest");
+  const hudTimerPill = document.getElementById("hudTimerPill");
+  const hudTimer = document.getElementById("hudTimer");
+  const hudBalloonPill = document.getElementById("hudBalloonPill");
+  const hudBalloons = document.getElementById("hudBalloons");
+  const hudHeightPill = document.getElementById("hudHeightPill");
+  const hudHeight = document.getElementById("hudHeight");
+  const objectProgressRow = document.getElementById("objectProgressRow");
   const fuelFill = document.getElementById("fuelFill");
   const fuelPct = document.getElementById("fuelPct");
   const hudHearts = document.getElementById("hudHearts");
@@ -48,6 +57,7 @@
 
   const btnLvl1 = document.getElementById("btnLvl1");
   const btnLvl2 = document.getElementById("btnLvl2");
+  const btnLvl3 = document.getElementById("btnLvl3");
   const btnFreePlay = document.getElementById("btnFreePlay");
   const targetMeter = document.getElementById("targetMeter");
   const targetLabel = document.getElementById("targetLabel");
@@ -57,11 +67,20 @@
   const startOverlay = document.getElementById("startOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
   const victoryOverlay = document.getElementById("victoryOverlay");
+  const timeUpOverlay = document.getElementById("timeUpOverlay");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
 
   const startBtn = document.getElementById("startBtn");
   const startLvl2Btn = document.getElementById("startLvl2Btn");
+  const startLvl3Btn = document.getElementById("startLvl3Btn");
   const startFreeBtn = document.getElementById("startFreeBtn");
+  const timeUpBadge = document.getElementById("timeUpBadge");
+  const timeUpTitle = document.getElementById("timeUpTitle");
+  const timeUpSubtitle = document.getElementById("timeUpSubtitle");
+  const timeUpPlaced = document.getElementById("timeUpPlaced");
+  const timeUpScore = document.getElementById("timeUpScore");
+  const timeUpRetryBtn = document.getElementById("timeUpRetryBtn");
+  const timeUpMenuBtn = document.getElementById("timeUpMenuBtn");
   const startBestLine = document.getElementById("startBestLine");
   const resumeBtn = document.getElementById("resumeBtn");
   const restartFromPauseBtn = document.getElementById("restartFromPauseBtn");
@@ -325,6 +344,15 @@
         nightAlpha: 0.42,
       };
     }
+    // Distinct emerald-aurora citadel theme for Level 3
+    if (currentLevel === 3) {
+      return {
+        top: "rgb(10, 32, 48)",
+        mid: "rgb(18, 86, 102)",
+        bot: "rgb(66, 176, 152)",
+        nightAlpha: 0.72,
+      };
+    }
     let i = 0;
     while (i < SKY_STOPS.length - 1 && alt > SKY_STOPS[i + 1].alt) i++;
     const a = SKY_STOPS[i];
@@ -345,18 +373,45 @@
     PLAYING: "playing",
     PAUSED: "paused",
     VICTORY: "victory",
+    TIMEUP: "timeup",
     GAMEOVER: "gameover",
   };
 
   let mode = MODE.START;
-  // Level mode: 1 = Easy Room, 2 = Moving Platforms Challenge, 0 = Endless Sky Free Play
+  // Level mode: 1 = Easy Room, 2 = Timed Workshop, 3 = Narrow Citadel, 0 = Endless Sky Free Play
   let currentLevel = 1;
   let roomTargetY = -360;
   let roomHoldTimer = 0;
-  const TARGET_HOLD_DURATION = 0.8;
+  const TARGET_HOLD_DURATION = 0.75;
   let roomElapsed = 0;
+  let roomTimeLimit = 0;      // 0 = untimed (Level 1 / Free Play), >0 = countdown seconds
+  let roomTimeRemaining = 0;
+  let roomBalloonsLimit = Infinity;
+  let roomBalloonsRemaining = Infinity;
   let roomBalloonsAttached = 0;
   let roomRequiredObjects = [];
+
+  function formatTimer(seconds) {
+    const s = Math.max(0, Math.ceil(seconds));
+    const mins = Math.floor(s / 60);
+    const secs = s % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function triggerTimeUp() {
+    mode = MODE.TIMEUP;
+    sfx.setBurner(false);
+    sfx.pop();
+    triggerShake(8, 0.28);
+    attachToolbar.hidden = true;
+    const placedCount = roomRequiredObjects.filter((o) => o.placed).length;
+    timeUpBadge.textContent = `LEVEL ${currentLevel} • TIME'S UP`;
+    timeUpTitle.textContent = "Time's Up! ⏰";
+    timeUpSubtitle.textContent = `You placed ${placedCount} of ${roomRequiredObjects.length} objects before the timer hit zero.`;
+    timeUpPlaced.textContent = `${placedCount}/${roomRequiredObjects.length}`;
+    timeUpScore.textContent = `${score}`;
+    timeUpOverlay.hidden = false;
+  }
   let lastTime = 0;
   let elapsed = 0;
   let shakeTime = 0;
